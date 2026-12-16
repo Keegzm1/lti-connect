@@ -27,3 +27,11 @@ values ('REPLACE_WITH_AUTH_UUID','Platform owner','superadmin');
 - Issued terms are frozen in the lead. The signed JSON snapshot is the stored agreement. PDFs are generated on demand. The typed acknowledgment is a demonstration of electronic consent. It has no trusted timestamp or external certificate. The PDF uses Helvetica with limited character coverage. Have legal and security teams review the contract text, evidence, retention, access and delivery before real use.
 - Access is record-scoped. Finance and compliance see the full assigned record. Dashboard totals cover loaded records up to the Supabase row limit. Sessions use tab storage and require sign-in after expiry. Add pagination, granular field policies, global rate limits and production monitoring before scaling.
 - Run `npm test` for local PostgreSQL policy tests with PGlite and API workflow tests with a mocked Supabase transport. Run `npm run build` for a production compile. Test provider delivery separately in your environment.
+
+## Protected Vercel demo branch
+
+Use only an isolated empty Supabase project with email signups disabled. Apply schema.sql once and seed from a private terminal using the Local demo procedure above. Do not use Supabase production credentials. Authenticated preview operators see simulated codes and single-use customer links. Treat access as confidential.
+
+Scope SUPABASE_URL, DEMO_PROJECT_URL (same URL), SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, LTI_SECRET and LTI_DEMO=true to Preview and the demo/lti-connect branch only. Mark secrets Sensitive. Vercel supplies VERCEL_ENV and VERCEL_URL. Links use the protected deployment origin. No live delivery keys, external storage bucket or payment provider are needed. Supabase stores agreements in PostgreSQL. Use the Vercel authentication gate for staff and customer portal testers.
+
+Optimized builds on Vercel Preview require explicit demo mode. Authentication is limited to enabled seeded demo staff. Invitations are blocked. Production must have a separate database and no demo flag. GET /api reports configuration presence only, not service health. Confirm connectivity by signing in and reloading a saved record. A new deployment is needed after changing Vercel variables.

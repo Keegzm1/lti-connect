@@ -37,31 +37,29 @@ for (const [i, login] of [
   ids[login] = user.id;
   console.log(email, password);
   await checked(
-    db
-      .from("staff")
-      .insert({
-        id: user.id,
-        name: [
-          "Ava James",
-          "Alex Ford",
-          "Ella Reed",
-          "Sam Peters",
-          "Maya Botha",
-          "Neo Pillay",
-          "Tom Smith",
-          "Amina Jones",
-          "Liam Adams",
-          "Jo Scott",
-          "Kim Brown",
-        ][i],
-        team: [2, 4, 5, 6].includes(i)
-          ? "Atlantic"
-          : [3, 7, 8].includes(i)
-            ? "Indian Ocean"
-            : "",
-        role: login.replace(/\d/, ""),
-        demo: true,
-      }),
+    db.from("staff").insert({
+      id: user.id,
+      name: [
+        "Ava James",
+        "Alex Ford",
+        "Ella Reed",
+        "Sam Peters",
+        "Maya Botha",
+        "Neo Pillay",
+        "Tom Smith",
+        "Amina Jones",
+        "Liam Adams",
+        "Jo Scott",
+        "Kim Brown",
+      ][i],
+      team: [2, 4, 5, 6].includes(i)
+        ? "Atlantic"
+        : [3, 7, 8].includes(i)
+          ? "Indian Ocean"
+          : "",
+      role: login.replace(/\d/, ""),
+      demo: true,
+    }),
   );
 }
 const packages = await checked(db.from("packages").select());
@@ -113,14 +111,12 @@ for (let i = 0; i < 25; i++) {
       mandate: "None",
     });
   await checked(
-    db
-      .from("leads")
-      .insert({
-        id,
-        owner_id,
-        data,
-        finance_id: stage === 4 ? ids.finance : null,
-        compliance_id: stage > 1 ? ids.compliance : null,
-      }),
+    db.from("leads").insert({
+      id,
+      owner_id,
+      data,
+      finance_id: stage === 4 ? ids.finance : null,
+      compliance_id: stage > 1 ? ids.compliance : null,
+    }),
   );
 }

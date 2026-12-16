@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 Object.assign(process.env, {
   DEMO_PROJECT_URL: "http://localhost",
-  NODE_ENV: "test",
+  NODE_ENV: "production",
+  VERCEL_URL: "demo.example",
   LTI_DEMO: "true",
-  VERCEL_ENV: "development",
+  VERCEL_ENV: "preview",
   LTI_SECRET: "x".repeat(32),
   APP_URL: "http://localhost",
   SUPABASE_URL: "http://localhost",
@@ -36,7 +37,7 @@ global.fetch = async (input, init) => {
     {
       user,
       leads: lead,
-      staff: { role: "rep", enabled: true },
+      staff: { demo: true, role: "rep", enabled: true },
       settings: { company: "LTI" },
       packages: { data: { price: 200, active: true } },
     }[path],
@@ -53,8 +54,12 @@ async function call(op, props = {}) {
       body: JSON.stringify({ id, op, revision: lead.revision, ...props }),
     }),
   );
-  if (r.headers.get("content-type").includes("pdf"))
-    return (await r.arrayBuffer()).byteLength;
+  if (r.headers.get("content-type").includes("pdf")) {
+    const bytes = await r.arrayBuffer();
+    assert.ok(bytes.byteLength > 500);
+    const { PDFDocument } = await import("pdf-lib");
+    return (await PDFDocument.load(bytes)).getTitle();
+  }
   return r.json();
 }
 assert.ok((await call("Issue", { method: "Transfer" })).error);
@@ -72,9 +77,10 @@ const sign = {
   agree: true,
   signature: "Test Customer",
 };
+assert.equal(await call("pdf", sign), "LTI Connect - FINAL COPY");
 assert.ok((await call("accept", sign)).done);
 assert.ok((await call("accept", sign)).error);
-assert.ok((await call("pdf")) > 500);
+assert.equal(await call("pdf"), "LTI Connect - ORIGINAL");
 const pay = {
   kind: "pay",
   ticket: await ticket("Payment request"),

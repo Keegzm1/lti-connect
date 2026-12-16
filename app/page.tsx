@@ -225,7 +225,7 @@ export default function Home() {
     >
       {msg.startsWith("http") ? (
         <a className="underline" target="_blank" rel="noreferrer" href={msg}>
-          Open simulated customer link ↗
+          Open secure demo link ↗
         </a>
       ) : (
         msg
@@ -510,8 +510,9 @@ export default function Home() {
         </button>
         <button
           title="Sign out"
-          onClick={() => {
+          onClick={async () => {
             sessionStorage.clear();
+            await request({ op: "logout" }).catch(() => {});
             location.replace("/");
           }}
         >
@@ -747,7 +748,7 @@ export default function Home() {
                           variant="ghost"
                           onClick={() => run({ ...ref, op: "Resend" })}
                         >
-                          Resend link
+                          Secure Send again
                         </B>
                       )}
                     </>
@@ -760,7 +761,7 @@ export default function Home() {
                         options={["Card link", "DebiCheck", "Transfer"]}
                       />,
                       ref,
-                      "Issue for signature",
+                      "Secure Send for signature",
                     )
                   ) : (
                     <p>Pending verified contact and issue</p>

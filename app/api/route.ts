@@ -5,13 +5,33 @@ import {
   createHmac,
   timingSafeEqual,
 } from "node:crypto";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb, degrees } from "pdf-lib";
 const env = process.env;
+const preview = env.VERCEL_ENV === "preview";
+const origin =
+  preview && env.VERCEL_URL ? "https://" + env.VERCEL_URL : env.APP_URL;
 const demo =
   env.SUPABASE_URL === env.DEMO_PROJECT_URL &&
   env.LTI_DEMO === "true" &&
   env.VERCEL_ENV !== "production" &&
-  env.NODE_ENV !== "production";
+  (preview || env.NODE_ENV !== "production");
+function configured() {
+  return !!(
+    env.SUPABASE_URL &&
+    env.SUPABASE_ANON_KEY &&
+    env.SUPABASE_SERVICE_ROLE_KEY &&
+    env.LTI_SECRET &&
+    env.LTI_SECRET.length >= 32 &&
+    (!preview || (demo && env.VERCEL_URL)) &&
+    (env.VERCEL_ENV !== "production" || env.LTI_DEMO !== "true")
+  );
+}
+export async function GET() {
+  return Response.json(
+    { service: "LTI Connect", configured: configured() },
+    { headers: { "Cache-Control": "no-store" } },
+  );
+}
 class RequestError extends Error {}
 const fail = (msg = "Access denied"): never => {
   throw new RequestError(msg);
@@ -115,6 +135,27 @@ async function pdf(contract: any) {
     }
     y -= 5;
   }
+  const watermark = contract.signed ? "ORIGINAL" : "FINAL COPY";
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  doc.setTitle("LTI Connect - " + watermark);
+  for (const sheet of doc.getPages()) {
+    sheet.drawText(watermark, {
+      x: 100,
+      y: 285,
+      size: 58,
+      font: bold,
+      color: rgb(0.12, 0.34, 0.7),
+      rotate: degrees(34),
+      opacity: 0.17,
+    });
+    sheet.drawText("LTI CONNECT   /   " + watermark, {
+      x: 40,
+      y: 21,
+      size: 10,
+      font: bold,
+      color: rgb(0.06, 0.2, 0.43),
+    });
+  }
   return new Response(new Uint8Array(await doc.save()), {
     headers: {
       "Content-Type": "application/pdf",
@@ -126,14 +167,7 @@ async function pdf(contract: any) {
 export async function POST(req: Request) {
   try {
     ok(req.headers.get("content-type")?.startsWith("application/json"));
-    ok(
-      env.SUPABASE_URL &&
-        env.SUPABASE_ANON_KEY &&
-        env.SUPABASE_SERVICE_ROLE_KEY &&
-        env.LTI_SECRET &&
-        env.LTI_SECRET.length >= 32,
-      "Server setup required. See README.",
-    );
+    ok(configured(), "This workspace is awaiting secure database setup.");
     const b = await req.json(),
       { op, id } = b,
       now = Date.now(),
@@ -218,7 +252,16 @@ export async function POST(req: Request) {
       await save(action, row);
       return json({ contract: d.contract, done: true });
     }
+    if (op === "logout") {
+      if (token) await service.auth.admin.signOut(token, "local");
+      return json({});
+    }
     if (op === "login") {
+      if (preview)
+        ok(
+          clean(b.email).toLowerCase().endsWith("@lti-demo.example"),
+          "Invalid credentials",
+        );
       ok(
         demo || !clean(b.email).toLowerCase().endsWith("@lti-demo.example"),
         "Account unavailable",
@@ -228,6 +271,14 @@ export async function POST(req: Request) {
         password: b.password,
       });
       ok(!error && data.session, "Invalid credentials");
+      if (preview) {
+        const profile = await service
+          .from("staff")
+          .select("demo,enabled")
+          .eq("id", data.user!.id)
+          .single();
+        ok(profile.data?.demo && profile.data.enabled, "Account unavailable");
+      }
       return json({ token: data.session!.access_token });
     }
     ok(token, "Sign in again");
@@ -241,7 +292,10 @@ export async function POST(req: Request) {
       .select()
       .eq("id", actor)
       .single();
-    ok(me?.enabled && (!me.demo || demo), "Account unavailable");
+    ok(
+      me?.enabled && (!me.demo || demo) && (!preview || me.demo),
+      "Account unavailable",
+    );
     if (op === "Password") {
       ok(
         typeof b.password === "string" && b.password.length >= 12,
@@ -289,6 +343,7 @@ export async function POST(req: Request) {
       );
       let key = id;
       if (!key) {
+        ok(!preview, "Invitations are disabled in preview");
         ok(!clean(b.email).toLowerCase().endsWith("@lti-demo.example"));
         const { data, error } = await service.auth.admin.inviteUserByEmail(
           clean(b.email),
@@ -502,8 +557,8 @@ export async function POST(req: Request) {
         amount,
         reference,
       };
-      ok(env.APP_URL, "Configure APP_URL");
-      message = env.APP_URL + "/#" + [kind, id, ticket].join("/");
+      ok(origin, "Configure APP_URL");
+      message = origin + "/#" + [kind, id, ticket].join("/");
     } else fail();
     await save(action, row);
     if (message && !demo) await deliver(d, "LTI Connect • " + message);
