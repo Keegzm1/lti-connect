@@ -1,0 +1,518 @@
+import { createClient } from "@supabase/supabase-js";
+import {
+  randomInt,
+  randomBytes,
+  createHmac,
+  timingSafeEqual,
+} from "node:crypto";
+import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+const env = process.env;
+const demo =
+  env.SUPABASE_URL === env.DEMO_PROJECT_URL &&
+  env.LTI_DEMO === "true" &&
+  env.VERCEL_ENV !== "production" &&
+  env.NODE_ENV !== "production";
+class RequestError extends Error {}
+const fail = (msg = "Access denied"): never => {
+  throw new RequestError(msg);
+};
+const ok = (value: any, msg?: string) => {
+  if (!value) fail(msg);
+};
+const json = (data: any) =>
+  Response.json(data, { headers: { "Cache-Control": "no-store" } });
+function digest(value: string) {
+  return createHmac("sha256", env.LTI_SECRET!).update(value).digest("hex");
+}
+function match(a: string, b: string) {
+  return (
+    !!a &&
+    a.length === b.length &&
+    timingSafeEqual(Buffer.from(a), Buffer.from(b))
+  );
+}
+const clean = (v: unknown) =>
+  typeof v === "string" ? v.trim().slice(0, 1200) : "";
+const fields = (x: any, n: string) =>
+  Object.fromEntries(n.split(" ").map((k) => [k, clean(x[k])]));
+async function deliver(d: any, message: string) {
+  if (d.channel === "SMS") {
+    const sid = env.TWILIO_SID;
+    ok(sid && env.TWILIO_TOKEN && env.TWILIO_FROM, "SMS unavailable");
+    ok(
+      (
+        await fetch(
+          "https://api.twilio.com/2010-04-01/Accounts/" +
+            sid +
+            "/Messages.json",
+          {
+            method: "POST",
+            headers: {
+              Authorization:
+                "Basic " +
+                Buffer.from(sid + ":" + env.TWILIO_TOKEN).toString("base64"),
+            },
+            body: new URLSearchParams({
+              To: d.mobile,
+              From: env.TWILIO_FROM!,
+              Body: message,
+            }),
+          },
+        )
+      ).ok,
+      "SMS delivery failed",
+    );
+  } else {
+    ok(env.RESEND_API_KEY && env.EMAIL_FROM, "Email unavailable");
+    ok(
+      (
+        await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + env.RESEND_API_KEY,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            from: env.EMAIL_FROM,
+            to: [d.email],
+            subject: "LTI Connect",
+            text: message,
+          }),
+        })
+      ).ok,
+      "Email delivery failed",
+    );
+  }
+}
+async function pdf(contract: any) {
+  const doc = await PDFDocument.create(),
+    font = await doc.embedFont(StandardFonts.Helvetica);
+  let page = doc.addPage(),
+    y = 780;
+  for (const [label, value] of Object.entries({
+    ...contract,
+    ...contract.package,
+    package: undefined,
+  })) {
+    if (value === undefined) continue;
+    const line =
+      label.toUpperCase() +
+      "    " +
+      String(value).replace(/[^ -~\u00a0-\u00ff]/g, "?");
+    for (const part of line.match(/.{1,65}/g) || []) {
+      if (y < 50) {
+        page = doc.addPage();
+        y = 780;
+      }
+      page.drawText(part, {
+        x: 40,
+        y,
+        size: 11,
+        font,
+        color: rgb(0.04, 0.16, 0.34),
+      });
+      y -= 19;
+    }
+    y -= 5;
+  }
+  return new Response(new Uint8Array(await doc.save()), {
+    headers: {
+      "Content-Type": "application/pdf",
+      "Cache-Control": "no-store",
+      "Content-Disposition": "attachment; filename=LTI-contract.pdf",
+    },
+  });
+}
+export async function POST(req: Request) {
+  try {
+    ok(req.headers.get("content-type")?.startsWith("application/json"));
+    ok(
+      env.SUPABASE_URL &&
+        env.SUPABASE_ANON_KEY &&
+        env.SUPABASE_SERVICE_ROLE_KEY &&
+        env.LTI_SECRET &&
+        env.LTI_SECRET.length >= 32,
+      "Server setup required. See README.",
+    );
+    const b = await req.json(),
+      { op, id } = b,
+      now = Date.now(),
+      date = new Date(now).toISOString();
+    const service = createClient(
+      env.SUPABASE_URL!,
+      env.SUPABASE_SERVICE_ROLE_KEY!,
+      { auth: { persistSession: false } },
+    );
+    const token = req.headers.get("authorization")?.split(" ")[1];
+    const db = createClient(
+      env.SUPABASE_URL!,
+      env.SUPABASE_ANON_KEY!,
+      token
+        ? { global: { headers: { Authorization: "Bearer " + token } } }
+        : {},
+    );
+    let actor: string | null = null;
+    async function save(action: string, item: any) {
+      const { error } = await service.rpc("write_record", {
+        a: actor,
+        op: action,
+        item,
+      });
+      ok(!error, "Change rejected. Refresh and check permissions.");
+    }
+    async function getLead() {
+      const { data } = await service
+        .from("leads")
+        .select()
+        .eq("id", id)
+        .single();
+      ok(data, "Record unavailable");
+      return data!;
+    }
+    if (b.ticket) {
+      const row = await getLead(),
+        d = row.data,
+        s = row.secrets,
+        t = s[b.kind];
+      ok(!t?.simulation || demo);
+      ok(
+        ["sign", "pay", "mandate"].includes(b.kind) &&
+          t?.until > now &&
+          match(t.hash, digest(b.ticket)),
+        "Link expired or already used",
+      );
+      if (op === "view")
+        return json({ contract: d.contract, amount: t.amount });
+      if (op === "pdf") return pdf(d.contract);
+      ok(op === "accept" && b.agree === true);
+      let action = "Signed";
+      if (b.kind === "sign") {
+        ok(
+          !d.contract.signed &&
+            clean(b.signature).toLowerCase() ===
+              d.contract.customer.toLowerCase(),
+          "Enter your full name as shown",
+        );
+        Object.assign(d.contract, {
+          signature: clean(b.signature),
+          signed: date,
+          consent: true,
+          method: "Typed signature via verified contact link",
+        });
+        d.status = "Signed";
+        d.contract.seal = digest(JSON.stringify(d.contract));
+      } else {
+        ok(demo);
+        if (b.kind === "pay") {
+          ok(t.amount <= d.balance);
+          d.balance -= t.amount;
+          d.history.push({ amount: t.amount, date, reference: t.reference });
+          d.payment = d.balance ? "Part paid" : "Paid";
+          action = "Payment received";
+        } else {
+          d.mandate = "Approved";
+          action = "Mandate approved";
+        }
+      }
+      delete s[b.kind];
+      await save(action, row);
+      return json({ contract: d.contract, done: true });
+    }
+    if (op === "login") {
+      ok(
+        demo || !clean(b.email).toLowerCase().endsWith("@lti-demo.example"),
+        "Account unavailable",
+      );
+      const { data, error } = await db.auth.signInWithPassword({
+        email: clean(b.email),
+        password: b.password,
+      });
+      ok(!error && data.session, "Invalid credentials");
+      return json({ token: data.session!.access_token });
+    }
+    ok(token, "Sign in again");
+    const {
+      data: { user },
+    } = await db.auth.getUser(token);
+    ok(user, "Sign in again");
+    actor = user!.id;
+    const { data: me } = await db
+      .from("staff")
+      .select()
+      .eq("id", actor)
+      .single();
+    ok(me?.enabled && (!me.demo || demo), "Account unavailable");
+    if (op === "Password") {
+      ok(
+        typeof b.password === "string" && b.password.length >= 12,
+        "Use at least 12 characters",
+      );
+      const result = await service.auth.admin.updateUserById(actor!, {
+        password: b.password,
+      });
+      ok(!result.error, "Password update failed");
+      return json({});
+    }
+    const role = me!.role,
+      admin = ["superadmin", "admin"].includes(role),
+      sales = admin || ["rep", "manager"].includes(role);
+    const { data: settings } = await db.from("settings").select().single();
+    if (op === "load") {
+      const results = await Promise.all([
+        db.from("staff").select(),
+        db.from("packages").select(),
+        db
+          .from("leads")
+          .select(
+            "id,owner_id,finance_id,compliance_id,data,created_at,updated_at,revision",
+          )
+          .order("updated_at", { ascending: false }),
+        db.from("events").select().order("id", { ascending: false }),
+      ]);
+      ok(
+        results.every((r) => !r.error),
+        "Could not load records",
+      );
+      const [staff, packages, leads, events] = results.map((r) => r.data);
+      return json({ me, staff, packages, leads, events, settings, demo });
+    }
+    if (op === "Configure") {
+      ok(role === "superadmin" && clean(b.company));
+      await save(op, { id: 1, company: clean(b.company) });
+      return json({});
+    }
+    if (op === "Staff") {
+      ok(admin && clean(b.name) && b.id !== actor);
+      ok(
+        role === "superadmin" ||
+          ["rep", "manager", "finance", "compliance"].includes(b.role),
+      );
+      let key = id;
+      if (!key) {
+        ok(!clean(b.email).toLowerCase().endsWith("@lti-demo.example"));
+        const { data, error } = await service.auth.admin.inviteUserByEmail(
+          clean(b.email),
+          { redirectTo: env.APP_URL },
+        );
+        ok(!error && data.user, "Invitation failed");
+        key = data.user!.id;
+      }
+      await save(op, {
+        id: key,
+        ...fields(b, "name team role"),
+        enabled: !!b.enabled,
+      });
+      return json({});
+    }
+    if (op === "Package") {
+      const p: any = fields(b, "name description benefits conditions terms");
+      ok(admin && p.name);
+      for (const key of ["price", "deposit", "monthly", "months"]) {
+        p[key] = Number(b[key]);
+        ok(
+          Number.isSafeInteger(p[key]) && p[key] >= 0,
+          "Use whole positive amounts",
+        );
+      }
+      ok(
+        p.months && p.price && p.price >= p.deposit,
+        "Check duration and price",
+      );
+      p.active = !!b.active;
+      await save(op, { id: id || crypto.randomUUID(), data: p });
+      return json({});
+    }
+    const profile = fields(
+      b,
+      "name email mobile address source interest notes channel",
+    );
+    if (op === "Created" || op === "Edited")
+      ok(
+        sales &&
+          profile.name &&
+          /^\S+@[^@\s]+\.\S+$/.test(profile.email) &&
+          /^\+\d{8,15}$/.test(profile.mobile) &&
+          ["Email", "SMS"].includes(profile.channel),
+        "Check email and international mobile number",
+      );
+    if (op === "Created") {
+      await save(op, {
+        id: crypto.randomUUID(),
+        owner_id: role === "rep" ? actor : b.owner_id,
+        data: { ...profile, status: "New", history: [], consultations: [] },
+      });
+      return json({});
+    }
+    const visible = await db
+      .from("leads")
+      .select("id,revision")
+      .eq("id", id)
+      .single();
+    ok(visible.data);
+    const row = await getLead(),
+      d = row.data,
+      s = row.secrets;
+    ok(
+      row.revision === b.revision && visible.data!.revision === row.revision,
+      "Refresh this record",
+    );
+    if (op === "pdf") {
+      ok(d.contract);
+      return pdf(d.contract);
+    }
+    let message = "",
+      action = op;
+    if (op === "Assigned") {
+      if (admin)
+        for (const field of ["finance", "compliance"]) {
+          const target = b[field + "_id"];
+          if (target)
+            ok(
+              (
+                await db
+                  .from("staff")
+                  .select("id")
+                  .eq("id", target)
+                  .eq("role", field)
+                  .eq("enabled", true)
+                  .single()
+              ).data,
+            );
+        }
+      ok(admin || role === "manager");
+      row.owner_id = b.owner_id;
+      if (admin) {
+        row.finance_id = b.finance_id || null;
+        row.compliance_id = b.compliance_id || null;
+      }
+    } else if (op === "Edited") {
+      ok(sales && !d.contract, "Issued records are locked");
+      if (["email", "mobile", "channel"].some((k) => profile[k] !== d[k])) {
+        delete d.verified;
+        delete s.otp;
+        d.status = "New";
+      }
+      Object.assign(d, profile);
+    } else if (op === "Send code") {
+      ok(sales && !d.contract);
+      s.sent = (s.sent || []).filter((x: number) => x > now - 3600000);
+      ok(
+        s.sent.length < 5 && (!s.sent.length || now - s.sent.at(-1) >= 60000),
+        "Wait one minute between codes. Maximum five per hour.",
+      );
+      s.sent.push(now);
+      const code = randomInt(1000000).toString().padStart(6, "0");
+      s.otp = { hash: digest(id + code), until: now + 300000, tries: 0 };
+      message = "LTI contact code " + code + " expires in five minutes.";
+    } else if (op === "Verify") {
+      ok(sales && s.otp?.until > now && s.otp.tries < 5, "Request a new code");
+      s.otp.tries++;
+      if (!match(s.otp.hash, digest(id + clean(b.code)))) {
+        await save("Failed verification", row);
+        fail("Incorrect code");
+      }
+      delete s.otp;
+      d.verified = date;
+      d.status = "Verified";
+      action = "Verified via " + d.channel;
+    } else if (op === "Consultation") {
+      ok(sales && Number.isFinite(Date.parse(b.when)));
+      ok(!b.attach || (demo && b.consent), "Consent required");
+      if (b.outcome !== "Scheduled") {
+        const meeting = d.consultations.find(
+          (c: any) => c.when === b.when && c.outcome === "Scheduled",
+        );
+        if (meeting) meeting.outcome = "Closed";
+      }
+      d.consultations.push({
+        ...fields(b, "when outcome notes followup"),
+        consent: !!b.consent,
+        attached: !!b.attach,
+        recorded: date,
+      });
+      if (!d.contract) d.status = "Consultation";
+    } else if (
+      op === "Issue" ||
+      op === "Resend" ||
+      op === "Payment request" ||
+      op === "Mandate request"
+    ) {
+      const kind =
+        op === "Payment request"
+          ? "pay"
+          : op === "Mandate request"
+            ? "mandate"
+            : "sign";
+      if (kind === "sign") {
+        ok(sales && d.verified && !d.contract?.signed);
+        if (op === "Issue") {
+          ok(
+            !d.contract &&
+              ["Card link", "DebiCheck", "Transfer"].includes(b.method),
+          );
+          delete s.otp;
+          const { data: p } = await db
+            .from("packages")
+            .select()
+            .eq("id", d.interest)
+            .single();
+          ok(p?.data.active, "Select an active package");
+          d.contract = {
+            company: settings!.company,
+            reference: id,
+            customer: d.name,
+            address: d.address,
+            email: d.email,
+            mobile: d.mobile,
+            issued: date,
+            methodOfPayment: b.method,
+            package: p!.data,
+          };
+          d.status = "Awaiting signature";
+          d.balance = p!.data.price;
+          d.payment = "Outstanding";
+          d.mandate = "None";
+        } else ok(d.contract);
+      } else {
+        ok(
+          demo &&
+            (sales || role === "finance") &&
+            d.contract?.signed &&
+            d.balance > 0,
+        );
+        if (kind === "mandate") d.mandate = "Requested";
+      }
+      ok(
+        !s[kind] || now - s[kind].sent >= 60000,
+        "Wait one minute before resending",
+      );
+      const ticket = randomBytes(32).toString("hex"),
+        reference = crypto.randomUUID();
+      const amount = kind === "pay" ? Number(b.amount) : 0;
+      if (kind === "pay")
+        ok(
+          Number.isSafeInteger(amount) && amount > 0 && amount <= d.balance,
+          "Invalid amount",
+        );
+      s[kind] = {
+        simulation: demo,
+        hash: digest(ticket),
+        sent: now,
+        until: now + 86400000,
+        amount,
+        reference,
+      };
+      ok(env.APP_URL, "Configure APP_URL");
+      message = env.APP_URL + "/#" + [kind, id, ticket].join("/");
+    } else fail();
+    await save(action, row);
+    if (message && !demo) await deliver(d, "LTI Connect • " + message);
+    return json({
+      message: message ? (demo ? message : "Sent to customer") : "Saved",
+    });
+  } catch (e) {
+    return json({
+      error: e instanceof RequestError ? e.message : "Request rejected",
+    });
+  }
+}
