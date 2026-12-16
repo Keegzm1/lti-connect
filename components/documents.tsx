@@ -378,8 +378,13 @@ function Create({ rows, send, policy, staff, profile }: any) {
               <label>
                 <input type="checkbox" name={"req" + t} /> Required
               </label>
-              <select aria-label={t + " reviewer"} name={"rev" + t}>
-                {row[role + "_id"] && !policy.restricted?.includes(role) && (
+              <select
+                key={id}
+                disabled={!row}
+                aria-label={t + " reviewer"}
+                name={"rev" + t}
+              >
+                {row?.[role + "_id"] && !policy.restricted?.includes(role) && (
                   <option value={role}>Assigned {role}</option>
                 )}
                 <option value="admin">Administration</option>
