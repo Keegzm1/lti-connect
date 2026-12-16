@@ -14,7 +14,7 @@ begin
    select to_jsonb(l) into item from public.leads l where l.id=(payload->>'id')::uuid;
    return item;
  end if;
- if operation not in ('Created','Edited','Assigned','Configure','Staff','Package','Send code','Failed verification','Verified via Email','Verified via SMS','Consultation','Issue','Resend','Payment request','Mandate request','Signed','Mandate approved','Payment received') then
+ if operation not in ('Draft','Prepare','Cancel','Replace','Generate pack','Send pack','Meeting invitation','Meeting reminder','Communication','Access code','Access verified','Access failed','Correction requested','Payment failed','Payment cancelled','Mandate rejected','Mandate expired','Bank authentication','Meeting joined','Created','Edited','Assigned','Configure','Staff','Package','Send code','Failed verification','Verified via Email','Verified via SMS','Consultation','Issue','Resend','Payment request','Mandate request','Signed','Mandate approved','Payment received') then
    raise insufficient_privilege;
  end if;
  if actor is not null and not exists(select 1 from public.staff where id=actor and demo and enabled) then

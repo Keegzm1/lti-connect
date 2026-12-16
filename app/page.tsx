@@ -1,7 +1,11 @@
 "use client";
-import { useState, useEffect } from "react";
+import { Brand } from "../components/brand";
+import { Desk } from "../components/desk";
+import { Portal } from "../components/portal";
+import { OTP, JourneyLoader, type Stage } from "../components/journey";
+import { recording } from "./journey";
+import { useState, useEffect, useRef } from "react";
 import {
-  Plane,
   Menu,
   LayoutDashboard,
   Users,
@@ -34,13 +38,9 @@ const dt = (v: string) =>
     : "—";
 const short = (v: string) => v.slice(0, 8).toUpperCase();
 const logo = (
-  <div className="flex items-center gap-3">
-    <span className="bg-blue-600 rounded-xl p-2">
-      <Plane size={25} />
-    </span>
-    <strong className="text-xl text-white">
-      LTI <span className="font-normal">Connect</span>
-    </strong>
+  <div className="identity">
+    <Brand />
+    <strong>LTI Connect · V0.2</strong>
   </div>
 );
 function Field({
@@ -76,37 +76,14 @@ function Field({
     </label>
   );
 }
-function Terms({ c }: any) {
-  return (
-    <article>
-      <h2>{c.company}</h2>
-      <p>
-        {c.customer} · {c.email} · {c.mobile}
-      </p>
-      <p>{c.address}</p>
-      <p>
-        Agreement {short(c.reference)} · {dt(c.issued)}
-      </p>
-      <h3>
-        {c.package.name} · {c.package.months} months
-      </h3>
-      <p>{c.package.description}</p>
-      <p>{c.package.benefits}</p>
-      <p>{c.package.conditions}</p>
-      <b>
-        {money(c.package.price)} · {c.methodOfPayment}
-      </b>
-      <p>
-        Deposit {money(c.package.deposit)} · Monthly {money(c.package.monthly)}
-      </p>
-      <p>{c.package.terms}</p>
-      {c.signed && (
-        <p>
-          Signed by {c.signature} on {dt(c.signed)}
-        </p>
-      )}
-    </article>
-  );
+function session(value?: string) {
+  try {
+    if (value === "") sessionStorage.removeItem("session");
+    else if (value) sessionStorage.setItem("session", value);
+    return sessionStorage.getItem("session");
+  } catch {
+    return null;
+  }
 }
 export default function Home() {
   const [app, set] = useState<any>(),
@@ -123,6 +100,8 @@ export default function Home() {
     [mobile, drawer] = useState(false),
     [edit, change] = useState<any>(),
     [ready, start] = useState(false);
+  const [operation, processing] = useState<Stage | null>(null),
+    lock = useRef(false);
   async function request(body: any, t = token) {
     const res = await fetch("/api", {
       method: "POST",
@@ -135,7 +114,7 @@ export default function Home() {
     if (res.headers.get("content-type")?.includes("pdf")) {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(await res.blob());
-      a.download = "LTI-contract.pdf";
+      a.download = "LTI-" + body.op + ".pdf";
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       return {};
@@ -145,35 +124,56 @@ export default function Home() {
     return result;
   }
   async function run(body: any, t = token) {
+    if (lock.current) return;
+    lock.current = true;
+    const stage: Stage | undefined = (
+      {
+        Verify: "verify",
+        Created: "profile",
+        "Generate pack": "pack",
+        "Send pack": "pack",
+        Prepare: "membership",
+        Issue: "contract",
+        Resend: "contract",
+        "Meeting invitation": "meeting",
+      } as Record<string, Stage>
+    )[body.op];
+    if (stage) processing(stage);
     wait(true);
     say("");
     try {
       if (body.op === "login") {
         t = (await request(body)).token;
         auth(t);
-        sessionStorage.setItem("session", t);
+        session(t);
       } else if (body.op !== "load") {
-        const r = await request(body, t);
-        if (body.op === "pdf") return;
-        if (body.ticket) {
-          portal({ ...body, ...r, signature: undefined });
-          return;
-        }
+        const [r] = await Promise.all([
+          request(body, t),
+          new Promise((r) => setTimeout(r, stage ? 680 : 0)),
+        ]);
+        if (["pdf", "certificate", "packPdf"].includes(body.op)) return;
+
         say(r.message || "Saved");
         change(null);
         if (body.op === "Created") show("Leads");
       }
       set(await request({ op: "load" }, t));
     } catch (e: any) {
+      if (["Verify", "Resend", "Issue"].includes(body.op))
+        try {
+          set(await request({ op: "load" }, t));
+        } catch {}
       say(e.message);
       if (
         e.message === "Sign in again" ||
         e.message === "Account unavailable"
       ) {
         set(null);
-        sessionStorage.clear();
+        session("");
       }
     } finally {
+      processing(null);
+      lock.current = false;
       wait(false);
       start(true);
     }
@@ -181,18 +181,21 @@ export default function Home() {
   useEffect(() => {
     const fragment = location.hash.slice(1),
       [kind, id, ticket] = fragment.split("/");
-    if (ticket && ["sign", "pay", "mandate"].includes(kind)) {
+    if (
+      ticket &&
+      ["sign", "pay", "mandate", "receipt", "meeting", "pack"].includes(kind)
+    ) {
       portal({ kind, id, ticket });
-      run({ op: "view", kind, id, ticket });
+      start(true);
       return;
     }
     const invite = new URLSearchParams(fragment).get("access_token");
     if (invite) {
       window.history.replaceState(null, "", "/");
-      sessionStorage.setItem("session", invite);
+      session(invite);
       show("Password");
     }
-    const t = sessionStorage.getItem("session");
+    const t = session();
     if (t) {
       auth(t);
       run({ op: "load" }, t);
@@ -235,85 +238,29 @@ export default function Home() {
       </button>
     </div>
   );
-  if (!ready || link || !app)
+  if (link) return <Portal access={link} request={request} />;
+  if (!ready) return <JourneyLoader stage="welcome" />;
+  if (!app)
     return (
       <div className="entry">
         {toast}
         <div className="max-w-lg w-full">
           {logo}
           <section className="mt-8">
-            {!ready ? (
-              "Connecting…"
-            ) : link ? (
-              <>
-                {link.contract ? (
-                  <>
-                    <Terms c={link.contract} />
-                    {link.done ? (
-                      <h2>Confirmation recorded. Thank you.</h2>
-                    ) : (
-                      <>
-                        <B
-                          variant="outline"
-                          onClick={() => run({ ...link, op: "pdf" })}
-                        >
-                          Download PDF
-                        </B>
-                        {form(
-                          "accept",
-                          <>
-                            {link.kind === "sign" ? (
-                              <Field
-                                name="signature"
-                                label="Type your full name to sign electronically"
-                              />
-                            ) : (
-                              <h2>
-                                Simulation ·{" "}
-                                {link.kind === "pay"
-                                  ? money(link.amount)
-                                  : "DebiCheck mandate"}
-                              </h2>
-                            )}
-                            <label>
-                              <input type="checkbox" required /> I consent to
-                              this{" "}
-                              {link.kind === "sign"
-                                ? "electronic agreement"
-                                : "simulation"}
-                              .
-                            </label>
-                          </>,
-                          {
-                            kind: link.kind,
-                            id: link.id,
-                            ticket: link.ticket,
-                            agree: true,
-                          },
-                          "Confirm",
-                        )}
-                      </>
-                    )}
-                  </>
-                ) : (
-                  <p>Customer link unavailable</p>
-                )}
-              </>
-            ) : (
-              <>
-                <h1>Staff sign in</h1>
-                <p>Leisure Travel International</p>
-                {form(
-                  "login",
-                  <>
-                    <Field label="Work email" name="email" type="email" />
-                    <Field label="Password" name="password" type="password" />
-                  </>,
-                  {},
-                  "Sign in →",
-                )}
-              </>
-            )}
+            <>
+              {" "}
+              <h1>Staff sign in</h1>
+              <p>Leisure Travel International</p>
+              {form(
+                "login",
+                <>
+                  <Field label="Work email" name="email" type="email" />
+                  <Field label="Password" name="password" type="password" />
+                </>,
+                {},
+                "Sign in →",
+              )}
+            </>
           </section>
         </div>
       </div>
@@ -347,9 +294,10 @@ export default function Home() {
     "Pending contracts": (d) => d.verified && !d.contract,
     "Awaiting signature": (d) => d.status === "Awaiting signature",
     "Signed contracts": (d) => !!d.contract?.signed,
-    "Outstanding payments": (d) => d.balance > 0 && d.contract?.signed,
+    "Outstanding payments": (d) =>
+      d.balance > 0 && d.contract?.state !== "Draft",
     Contracts: (d) => !!d.contract,
-    Payments: (d) => !!d.contract?.signed,
+    Payments: (d) => !!d.contract && d.contract.state !== "Draft",
   };
   const matches = (f: string) =>
     leads.filter(({ data }: any) => !tests[f] || tests[f](data));
@@ -511,7 +459,7 @@ export default function Home() {
         <button
           title="Sign out"
           onClick={async () => {
-            sessionStorage.clear();
+            session("");
             await request({ op: "logout" }).catch(() => {});
             location.replace("/");
           }}
@@ -528,6 +476,7 @@ export default function Home() {
         />
       )}
       <main>
+        {operation && <JourneyLoader stage={operation} compact light />}
         <header>
           <button
             aria-label="Menu"
@@ -552,6 +501,10 @@ export default function Home() {
             </p>
           </div>
         </header>
+        <p className="px-5 py-2 !m-0 !text-xs bg-blue-50">
+          V0.2 · Fictional data only. Browser restrictions are simulated and do
+          not constitute production authorisation.
+        </p>
         <div className="max-w-[1500px] mx-auto p-4 md:p-8 space-y-5">
           <div className="flex justify-between items-center flex-wrap gap-3">
             <div>
@@ -649,13 +602,9 @@ export default function Home() {
                         variant="outline"
                         onClick={() => run({ ...ref, op: "Send code" })}
                       >
-                        Send code
+                        Send simulated registration code
                       </B>
-                      {form(
-                        "Verify",
-                        <Field name="code" label="Six-digit code" />,
-                        ref,
-                      )}
+                      {form("Verify", <OTP />, ref)}
                     </>
                   )}
                 </section>
@@ -669,19 +618,43 @@ export default function Home() {
                       <p>
                         {c.notes} {c.followup}
                       </p>
+                      <p>{c.summary}</p>
+                      {sales && c.outcome === "Scheduled" && (
+                        <div className="actions">
+                          {["Meeting invitation", "Meeting reminder"].map(
+                            (op) => (
+                              <B
+                                key={op}
+                                variant="outline"
+                                onClick={() =>
+                                  run({ ...ref, op, when: c.when })
+                                }
+                              >
+                                {op}
+                              </B>
+                            ),
+                          )}
+                          <B
+                            onClick={() =>
+                              run({
+                                ...ref,
+                                op: "Meeting invitation",
+                                when: c.when,
+                              })
+                            }
+                          >
+                            Launch meeting
+                          </B>
+                        </div>
+                      )}
                       <p>Consent {c.consent ? "recorded" : "absent"}</p>
                       {c.attached && (
                         <>
-                          <p>
-                            Simulated transcript — Customer requested package
-                            details.
-                          </p>
+                          <p>Simulated transcript — {recording}</p>
                           <B
                             onClick={() =>
                               speechSynthesis.speak(
-                                new SpeechSynthesisUtterance(
-                                  "Customer requested package details.",
-                                ),
+                                new SpeechSynthesisUtterance(recording),
                               )
                             }
                           >
@@ -713,6 +686,11 @@ export default function Home() {
                             ]}
                           />
                           <Field name="notes" label="Notes" optional />
+                          <Field
+                            name="summary"
+                            label="Customer meeting summary"
+                            optional
+                          />
                           <Field name="followup" label="Next action" optional />
                           <Field
                             type="checkbox"
@@ -735,38 +713,12 @@ export default function Home() {
                 </section>
               </div>
               <div className="space-y-5">
-                <section>
-                  <h2>Agreement</h2>
-                  {d.contract ? (
-                    <>
-                      <Terms c={d.contract} />
-                      <B onClick={() => run({ ...ref, op: "pdf" })}>
-                        Download PDF
-                      </B>
-                      {sales && !d.contract.signed && (
-                        <B
-                          variant="ghost"
-                          onClick={() => run({ ...ref, op: "Resend" })}
-                        >
-                          Secure Send again
-                        </B>
-                      )}
-                    </>
-                  ) : sales && d.verified ? (
-                    form(
-                      "Issue",
-                      <Field
-                        label="Payment method"
-                        name="method"
-                        options={["Card link", "DebiCheck", "Transfer"]}
-                      />,
-                      ref,
-                      "Secure Send for signature",
-                    )
-                  ) : (
-                    <p>Pending verified contact and issue</p>
-                  )}
-                </section>
+                <Desk
+                  d={d}
+                  sales={sales}
+                  key={key}
+                  send={(body: any) => run({ ...ref, ...body })}
+                />
                 {d.contract && (
                   <section>
                     <h2>Payments · {d.payment}</h2>
@@ -778,21 +730,24 @@ export default function Home() {
                       </p>
                     ))}
                     {demo &&
-                      d.contract.signed &&
-                      d.balance > 0 &&
+                      !d.closed &&
+                      !d.correction &&
+                      d.contract.state !== "Draft" &&
                       me.role !== "compliance" && (
                         <>
-                          {form(
-                            "Payment request",
-                            <Field
-                              type="number"
-                              name="amount"
-                              label="Simulated amount"
-                            />,
-                            ref,
-                            "Create payment link",
-                          )}
+                          {d.balance > 0 &&
+                            form(
+                              "Payment request",
+                              <Field
+                                type="number"
+                                name="amount"
+                                label="Simulated amount"
+                              />,
+                              ref,
+                              "Create payment link",
+                            )}
                           <B
+                            disabled={d.mandate === "Approved"}
                             variant="outline"
                             onClick={() =>
                               run({ ...ref, op: "Mandate request" })
@@ -918,7 +873,7 @@ export default function Home() {
           ) : view === "Notifications" ? (
             <section>
               {leads
-                .filter((l: any) => !l.data.contract?.signed || l.data.balance)
+                .filter((l: any) => l.data.status)
                 .map((l: any) => (
                   <button
                     className="line w-full"
@@ -926,9 +881,11 @@ export default function Home() {
                     onClick={() => open(l.id)}
                   >
                     {l.data.name} ·{" "}
-                    {l.data.contract?.signed
-                      ? "Outstanding payment"
-                      : l.data.status}
+                    {l.data.closed
+                      ? "Sale closed · Welcome pack delivered"
+                      : l.data.contract?.signed
+                        ? "Onboarding pending"
+                        : l.data.status}
                   </button>
                 ))}
               <p>End of notifications</p>
