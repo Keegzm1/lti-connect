@@ -95,3 +95,10 @@ grant execute on function public.write_record(uuid,text,jsonb) to service_role;
 insert into packages(data) values
 ('{"name":"Coastal Escape","description":"Local seaside breaks","months":12,"price":7200,"deposit":1200,"monthly":500,"terms":"12 monthly payments after deposit","benefits":"Two weekend stays","conditions":"Subject to availability","active":true}'),
 ('{"name":"Explorer Plus","description":"Regional getaways","months":24,"price":15600,"deposit":1200,"monthly":600,"terms":"24 monthly payments after deposit","benefits":"Four regional stays","conditions":"Excludes flights","active":true}');
+create schema if not exists lti_private;
+revoke all on schema lti_private from public,anon,authenticated;
+alter function public.me() set schema lti_private;
+revoke execute on function lti_private.me() from public,anon;
+grant usage on schema lti_private to authenticated;
+grant execute on function lti_private.me() to authenticated;
+revoke execute on function public.log_change() from public,anon,authenticated;

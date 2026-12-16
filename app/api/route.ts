@@ -19,7 +19,9 @@ function configured() {
   return !!(
     env.SUPABASE_URL &&
     env.SUPABASE_ANON_KEY &&
-    env.SUPABASE_SERVICE_ROLE_KEY &&
+    (preview
+      ? env.LTI_PREVIEW_WORKER_PASSWORD
+      : env.SUPABASE_SERVICE_ROLE_KEY) &&
     env.LTI_SECRET &&
     env.LTI_SECRET.length >= 32 &&
     (!preview || (demo && env.VERCEL_URL)) &&
@@ -164,6 +166,42 @@ async function pdf(contract: any) {
     },
   });
 }
+function client(jwt?: string) {
+  return createClient(env.SUPABASE_URL!, env.SUPABASE_ANON_KEY!, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    ...(jwt ? { global: { headers: { Authorization: "Bearer " + jwt } } } : {}),
+  });
+}
+let workerSession: Promise<{ token: string; expires: number }> | undefined;
+async function loginWorker() {
+  const { data, error } = await client().auth.signInWithPassword({
+    email: "worker@lti-server.example",
+    password: env.LTI_PREVIEW_WORKER_PASSWORD!,
+  });
+  if (error || !data.session)
+    throw new RequestError("Demo data service unavailable");
+  return {
+    token: data.session.access_token,
+    expires: data.session.expires_at!,
+  };
+}
+async function workerRequest(
+  operation: string,
+  actor: string | null,
+  payload: any,
+) {
+  if (workerSession && (await workerSession).expires < Date.now() / 1000 + 60)
+    workerSession = undefined;
+  workerSession ??= loginWorker().catch((error) => {
+    workerSession = undefined;
+    throw error;
+  });
+  return client((await workerSession).token).rpc("preview_request", {
+    operation,
+    actor,
+    payload,
+  });
+}
 export async function POST(req: Request) {
   try {
     ok(req.headers.get("content-type")?.startsWith("application/json"));
@@ -172,11 +210,11 @@ export async function POST(req: Request) {
       { op, id } = b,
       now = Date.now(),
       date = new Date(now).toISOString();
-    const service = createClient(
-      env.SUPABASE_URL!,
-      env.SUPABASE_SERVICE_ROLE_KEY!,
-      { auth: { persistSession: false } },
-    );
+    const service = preview
+      ? client()
+      : createClient(env.SUPABASE_URL!, env.SUPABASE_SERVICE_ROLE_KEY!, {
+          auth: { persistSession: false },
+        });
     const token = req.headers.get("authorization")?.split(" ")[1];
     const db = createClient(
       env.SUPABASE_URL!,
@@ -187,19 +225,19 @@ export async function POST(req: Request) {
     );
     let actor: string | null = null;
     async function save(action: string, item: any) {
-      const { error } = await service.rpc("write_record", {
-        a: actor,
-        op: action,
-        item,
-      });
+      const { error } = preview
+        ? await workerRequest(action, actor, item)
+        : await service.rpc("write_record", {
+            a: actor,
+            op: action,
+            item,
+          });
       ok(!error, "Change rejected. Refresh and check permissions.");
     }
     async function getLead() {
-      const { data } = await service
-        .from("leads")
-        .select()
-        .eq("id", id)
-        .single();
+      const { data } = preview
+        ? await workerRequest("Read", actor, { id })
+        : await service.from("leads").select().eq("id", id).single();
       ok(data, "Record unavailable");
       return data!;
     }
@@ -272,7 +310,7 @@ export async function POST(req: Request) {
       });
       ok(!error && data.session, "Invalid credentials");
       if (preview) {
-        const profile = await service
+        const profile = await client(data.session!.access_token)
           .from("staff")
           .select("demo,enabled")
           .eq("id", data.user!.id)
@@ -301,6 +339,19 @@ export async function POST(req: Request) {
         typeof b.password === "string" && b.password.length >= 12,
         "Use at least 12 characters",
       );
+      if (preview) {
+        const response = await fetch(env.SUPABASE_URL + "/auth/v1/user", {
+          method: "PUT",
+          headers: {
+            apikey: env.SUPABASE_ANON_KEY!,
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ password: b.password }),
+        });
+        ok(response.ok, "Password update failed");
+        return json({});
+      }
       const result = await service.auth.admin.updateUserById(actor!, {
         password: b.password,
       });

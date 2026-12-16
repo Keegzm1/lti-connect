@@ -961,7 +961,7 @@ export default function Home() {
             </section>
           ) : view === "Team" || view === "Packages" ? (
             <section>
-              {admin && (
+              {admin && !(view === "Team" && demo) && (
                 <B onClick={() => change({})}>
                   {view === "Team" ? "Invite staff" : "Add package"}
                 </B>

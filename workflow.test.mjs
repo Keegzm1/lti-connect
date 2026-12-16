@@ -9,7 +9,7 @@ Object.assign(process.env, {
   APP_URL: "http://localhost",
   SUPABASE_URL: "http://localhost",
   SUPABASE_ANON_KEY: "local",
-  SUPABASE_SERVICE_ROLE_KEY: "local",
+  LTI_PREVIEW_WORKER_PASSWORD: "local",
 });
 const { POST } = await import("./app/api/route.ts");
 const user = { id: crypto.randomUUID() },
@@ -28,8 +28,17 @@ let lead = {
 };
 global.fetch = async (input, init) => {
   const path = new URL(input.url || input).pathname.split("/").pop();
-  if (path === "write_record") {
-    const { item } = JSON.parse(init.body);
+  if (path === "token")
+    return Response.json({
+      access_token: "worker",
+      token_type: "bearer",
+      expires_in: 3600,
+      refresh_token: "local",
+      user,
+    });
+  if (path === "preview_request") {
+    const { operation, payload: item } = JSON.parse(init.body);
+    if (operation === "Read") return Response.json(lead);
     lead = { ...item, revision: item.revision + 1 };
     return new Response(null, { status: 204 });
   }
