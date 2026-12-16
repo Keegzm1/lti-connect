@@ -141,3 +141,369 @@
     }
   }
 }
+.journeyLoader {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  text-align: center;
+  padding: 30px;
+  background: radial-gradient(ellipse at center, #103865, #05162e 70%);
+  color: white;
+  gap: 18px;
+}
+.journeyLoader svg:first-child {
+  width: min(240px, 55vw);
+  overflow: visible;
+}
+.trail {
+  stroke-dasharray: 28 72;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 5px #4cbcff);
+  animation: travel 2.8s linear infinite;
+}
+@keyframes travel {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.journeyLoader h2,
+.tick {
+  animation: appear 0.58s ease-out both;
+}
+.journeyLoader h2 {
+  font:
+    normal clamp(22px, 3vw, 34px)/1.3 Georgia,
+    serif;
+  max-width: 510px;
+  margin: 14px 0 0;
+}
+.journeyLoader span {
+  color: #bee5ff;
+}
+.journeyLoader.light {
+  background: #fff;
+  color: #092752;
+}
+.journeyLoader.light span {
+  color: #235787;
+}
+.journeyLoader.small {
+  inset: auto 12px 18px auto;
+  border-radius: 18px;
+  box-shadow: 0 8px 60px #031f4740;
+  padding: 16px;
+  gap: 6px;
+  max-width: calc(100vw - 24px);
+}
+.journeyLoader.small svg:first-child {
+  width: 70px;
+}
+.journeyLoader.small h2 {
+  font-size: 17px;
+  margin: 0;
+}
+.voyage {
+  min-height: 100dvh;
+  background: #f0f5fa;
+  color: #0b2544;
+  font-size: 16px;
+  padding-bottom: 40px;
+}
+.sky {
+  position: relative;
+  overflow: hidden;
+  padding: 26px max(6vw, 20px) 88px;
+  background: linear-gradient(114deg, #051d40 15%, #164875 66%, #56a0c4);
+  color: white;
+}
+.sky > svg {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: min(60%, 860px);
+  pointer-events: none;
+}
+.sky nav,
+.sky nav strong,
+.sky nav span,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sky nav {
+  max-width: 1140px;
+  margin: auto;
+  justify-content: space-between;
+  position: relative;
+  z-index: 1;
+}
+.sky nav strong {
+  font-size: 20px;
+}
+.sky nav span,
+.sky nav small {
+  font-size: 12px;
+  color: #ddf4ff;
+}
+.horizon {
+  position: relative;
+  z-index: 1;
+  margin: 65px auto 0;
+  max-width: 1050px;
+}
+.horizon small {
+  letter-spacing: 0.2em;
+  color: #b1dcff;
+  font-weight: 600;
+  font-size: 11px;
+}
+.horizon h1 {
+  max-width: 62%;
+  font:
+    normal clamp(33px, 4.6vw, 60px)/1.06 Georgia,
+    serif;
+  letter-spacing: -0.035em;
+  margin: 16px 0;
+}
+.horizon p {
+  color: #ecf6ff;
+  font-size: 16px;
+  max-width: 55%;
+}
+.deck {
+  width: min(810px, 92%);
+  margin: -40px auto 0;
+  position: relative;
+}
+.deck ol {
+  display: flex;
+  justify-content: space-between;
+  border-radius: 18px;
+  background: white;
+  padding: 18px 26px;
+  box-shadow: 0 8px 40px #0d315614;
+}
+.deck li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #56708b;
+  font-size: 13px;
+}
+.deck li span {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #edf3fa;
+}
+.deck li[aria-current] {
+  font-weight: bold;
+  color: #1251c6;
+}
+.deck li[aria-current] span {
+  background: #1458cc;
+  color: white;
+}
+.deck section {
+  margin: 22px 0;
+  border: none;
+  box-shadow: 0 10px 36px #0423490d;
+  padding: clamp(21px, 5vw, 48px);
+}
+.deck section p {
+  font-size: 16px;
+  color: #4b6176;
+  margin: 10px 0 18px;
+}
+.deck h2 {
+  font:
+    normal clamp(24px, 3.5vw, 34px)/1.18 Georgia,
+    serif;
+}
+.deck button,
+main button:not(header button) {
+  min-height: 44px;
+}
+.deck button {
+  font-size: 15px;
+}
+.deck footer {
+  color: #5b6f84;
+  text-align: center;
+  margin-top: 32px;
+  font-size: 13px;
+}
+.deck details {
+  padding: 14px 0;
+  border-bottom: 1px solid #dfe8f1;
+}
+.deck summary {
+  margin: 0;
+}
+.tick {
+  background: #e0f8ed;
+  color: #098359;
+  border-radius: 50%;
+  width: 56px;
+  height: 56px;
+  padding: 12px;
+  margin-bottom: 16px;
+}
+.otpFields {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+  max-width: 350px;
+}
+.otpFields input[type="tel"] {
+  text-align: center;
+  font-size: 21px;
+  min-width: 0;
+  padding: 10px 0;
+  width: 100%;
+}
+.actions {
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+.document {
+  position: relative;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid #dae3ed;
+  line-height: 1.6;
+  padding: clamp(15px, 3vw, 32px);
+}
+.document small {
+  color: #185998;
+  letter-spacing: 0.06em;
+}
+.stamp {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(-34deg);
+  white-space: nowrap;
+  font-weight: 800;
+  color: #245fa91c;
+  font-size: clamp(30px, 5.6vw, 74px);
+  pointer-events: none;
+  print-color-adjust: exact;
+}
+.letter {
+  border-top: 5px solid #1764ca;
+  background: #eff7ff;
+}
+.letter b {
+  color: #0c448b;
+}
+@media (max-width: 950px) {
+  .deck li {
+    flex-direction: column;
+    font-size: 11px;
+  }
+  .deck ol {
+    padding: 15px;
+  }
+  .sky > svg {
+    width: 53%;
+  }
+  .horizon {
+    margin-top: 40px;
+  }
+}
+@media (max-width: 600px) {
+  .sky {
+    padding-bottom: 130px;
+  }
+  .sky > svg {
+    width: 92%;
+    bottom: -18px;
+  }
+  .horizon h1,
+  .horizon p {
+    max-width: 100%;
+  }
+  .sky nav strong {
+    font-size: 16px;
+  }
+  .sky nav span {
+    font-size: 11px;
+  }
+  .deck ol {
+    padding: 12px 5px;
+    gap: 1px;
+  }
+  .deck li {
+    font-size: clamp(8px, 2.4vw, 11px);
+  }
+  .deck li span {
+    width: 23px;
+    height: 23px;
+  }
+  .actions button {
+    width: 100%;
+  }
+  .deck section {
+    margin-top: 12px;
+  }
+  .deck p {
+    font-size: 15px;
+  }
+  .deck button {
+    width: 100%;
+  }
+  input:not([type="checkbox"]),
+  select {
+    font-size: 16px;
+  }
+  form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trail,
+  .journeyLoader h2,
+  .tick {
+    animation: none;
+  }
+  .trail {
+    stroke-dasharray: none;
+  }
+}
+@media print {
+  .sky,
+  .deck ol,
+  .deck button,
+  .deck form,
+  aside,
+  header,
+  .journeyLoader {
+    display: none !important;
+  }
+  .document {
+    break-inside: avoid;
+  }
+  .deck {
+    margin: auto;
+    width: 100%;
+  }
+}

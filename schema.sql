@@ -59,7 +59,7 @@ begin
  perform set_config('lti.action',op||' '||k::text,true);
  if a is not null then
  select * into strict s from public.staff where id=a and enabled for share;
- elsif op not in ('Signed','Payment received','Mandate approved') then raise exception 'Denied';
+ elsif op not in ('Access code','Access verified','Access failed','Correction requested','Payment failed','Payment cancelled','Mandate rejected','Mandate expired','Bank authentication','Meeting joined','Signed','Payment received','Mandate approved') then raise exception 'Denied';
  end if;
  if op='Configure' and s.role='superadmin' then
  update public.settings set company=item->>'company' where id=1;

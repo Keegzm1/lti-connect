@@ -1,3 +1,11 @@
+import {
+  mark,
+  packChoices,
+  mandatory,
+  packText,
+  remaining,
+  communications,
+} from "../journey.ts";
 import { createClient } from "@supabase/supabase-js";
 import {
   randomInt,
@@ -57,62 +65,18 @@ const clean = (v: unknown) =>
   typeof v === "string" ? v.trim().slice(0, 1200) : "";
 const fields = (x: any, n: string) =>
   Object.fromEntries(n.split(" ").map((k) => [k, clean(x[k])]));
-async function deliver(d: any, message: string) {
-  if (d.channel === "SMS") {
-    const sid = env.TWILIO_SID;
-    ok(sid && env.TWILIO_TOKEN && env.TWILIO_FROM, "SMS unavailable");
-    ok(
-      (
-        await fetch(
-          "https://api.twilio.com/2010-04-01/Accounts/" +
-            sid +
-            "/Messages.json",
-          {
-            method: "POST",
-            headers: {
-              Authorization:
-                "Basic " +
-                Buffer.from(sid + ":" + env.TWILIO_TOKEN).toString("base64"),
-            },
-            body: new URLSearchParams({
-              To: d.mobile,
-              From: env.TWILIO_FROM!,
-              Body: message,
-            }),
-          },
-        )
-      ).ok,
-      "SMS delivery failed",
-    );
-  } else {
-    ok(env.RESEND_API_KEY && env.EMAIL_FROM, "Email unavailable");
-    ok(
-      (
-        await fetch("https://api.resend.com/emails", {
-          method: "POST",
-          headers: {
-            Authorization: "Bearer " + env.RESEND_API_KEY,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            from: env.EMAIL_FROM,
-            to: [d.email],
-            subject: "LTI Connect",
-            text: message,
-          }),
-        })
-      ).ok,
-      "Email delivery failed",
-    );
-  }
-}
-async function pdf(contract: any) {
+async function pdf(
+  contract: any,
+  pack?: { d: any; items: string[] },
+  certificate = false,
+) {
   const doc = await PDFDocument.create(),
     font = await doc.embedFont(StandardFonts.Helvetica);
   let page = doc.addPage(),
     y = 780;
   for (const [label, value] of Object.entries({
     ...contract,
+    ink: undefined,
     ...contract.package,
     package: undefined,
   })) {
@@ -137,14 +101,70 @@ async function pdf(contract: any) {
     }
     y -= 5;
   }
-  const watermark = contract.signed ? "ORIGINAL" : "FINAL COPY";
+  if (contract.ink?.length) {
+    if (y < 145) {
+      page = doc.addPage();
+      y = 770;
+    }
+    for (const stroke of contract.ink) {
+      for (let i = 1; i < stroke.length; i++) {
+        const pt = (p: number[]) => ({
+          x: 40 + p[0] * 0.55,
+          y: y - p[1] * 0.55,
+        });
+        page.drawLine({
+          start: pt(stroke[i - 1]),
+          end: pt(stroke[i]),
+          thickness: 1.3,
+        });
+      }
+    }
+  }
+  const watermark = mark(contract);
+  if (pack) {
+    const content = packText(pack.d);
+    for (const title of pack.items) {
+      if (title === "Signed membership agreement") continue;
+      const sheet = doc.addPage();
+      sheet.drawText("LEISURE TRAVEL INTERNATIONAL    /    DEMONSTRATION", {
+        x: 42,
+        y: 775,
+        size: 12,
+      });
+      sheet.drawText(title, {
+        x: 42,
+        y: 705,
+        size: 21,
+        color: rgb(0.07, 0.21, 0.49),
+      });
+      sheet.drawText(
+        contract.customer.replace(/[^ -~]/g, "?") + " / " + contract.reference,
+        { x: 42, y: 663, size: 10 },
+      );
+      let active = sheet,
+        lineY = 610;
+      for (const line of (content[title] || "")
+        .replace(/[^ -~\n]/g, "?")
+        .split("\n")) {
+        for (const chunk of line.match(/.{1,68}/g) || []) {
+          if (lineY < 60) {
+            active = doc.addPage();
+            lineY = 780;
+          }
+          active.drawText(chunk, { x: 42, y: lineY, size: 11, font });
+          lineY -= 20;
+        }
+      }
+    }
+    if (certificate) while (doc.getPageCount() > 1) doc.removePage(0);
+  }
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   doc.setTitle("LTI Connect - " + watermark);
   for (const sheet of doc.getPages()) {
     sheet.drawText(watermark, {
       x: 100,
       y: 285,
-      size: 58,
+      size: watermark.length > 9 ? 47 : 58,
       font: bold,
       color: rgb(0.12, 0.34, 0.7),
       rotate: degrees(34),
@@ -162,7 +182,10 @@ async function pdf(contract: any) {
     headers: {
       "Content-Type": "application/pdf",
       "Cache-Control": "no-store",
-      "Content-Disposition": "attachment; filename=LTI-contract.pdf",
+      "Content-Disposition":
+        "attachment; filename=LTI-" +
+        (certificate ? "certificate" : pack ? "pack" : "contract") +
+        ".pdf",
     },
   });
 }
@@ -206,6 +229,7 @@ export async function POST(req: Request) {
   try {
     ok(req.headers.get("content-type")?.startsWith("application/json"));
     ok(configured(), "This workspace is awaiting secure database setup.");
+    ok(demo, "V0.2 is restricted to the demonstration environment.");
     const b = await req.json(),
       { op, id } = b,
       now = Date.now(),
@@ -241,54 +265,255 @@ export async function POST(req: Request) {
       ok(data, "Record unavailable");
       return data!;
     }
+    function log(d: any, type: string, extra = "") {
+      d.communications ??= [];
+      d.communications.push({ type, date, extra });
+    }
+    function closeSale(d: any) {
+      if (!d.closed && d.contract?.signed && !remaining(d).length) {
+        d.closed = date;
+        d.status = "Closed";
+        log(d, "Sales closure notification");
+      }
+    }
+    function issueLink(s: any, kind: string, details: any = {}) {
+      const ticket = randomBytes(32).toString("hex");
+      s["v2_" + kind] = {
+        hash: digest(ticket),
+        sent: now,
+        until: now + 86400000,
+        reference: crypto.randomUUID(),
+        ...details,
+      };
+      return ticket;
+    }
     if (b.ticket) {
+      const kind = b.kind;
+      ok(
+        ["sign", "pay", "mandate", "meeting", "pack", "receipt"].includes(
+          kind,
+        ) && typeof b.ticket === "string",
+      );
       const row = await getLead(),
         d = row.data,
         s = row.secrets,
-        t = s[b.kind];
-      ok(!t?.simulation || demo);
+        key = "v2_" + kind,
+        t = s[key];
       ok(
-        ["sign", "pay", "mandate"].includes(b.kind) &&
-          t?.until > now &&
-          match(t.hash, digest(b.ticket)),
+        t?.until > now && match(t.hash, digest(b.ticket)),
         "Link expired or already used",
       );
-      if (op === "view")
-        return json({ contract: d.contract, amount: t.amount });
-      if (op === "pdf") return pdf(d.contract);
-      ok(op === "accept" && b.agree === true);
-      let action = "Signed";
-      if (b.kind === "sign") {
-        ok(
-          !d.contract.signed &&
-            clean(b.signature).toLowerCase() ===
-              d.contract.customer.toLowerCase(),
-          "Enter your full name as shown",
+      if (kind === "meeting") {
+        const meeting = d.consultations.find(
+          (m: any) => m.when === t.when && m.outcome === "Scheduled",
         );
-        Object.assign(d.contract, {
-          signature: clean(b.signature),
-          signed: date,
-          consent: true,
-          method: "Typed signature via verified contact link",
+        ok(meeting, "This meeting is no longer scheduled.");
+        if (op === "join") {
+          meeting.joined = date;
+          await save("Meeting joined", row);
+        }
+        return json({
+          when: meeting.when,
+          joined: op === "join",
+          customer: d.name,
         });
-        d.status = "Signed";
-        d.contract.seal = digest(JSON.stringify(d.contract));
-      } else {
-        ok(demo);
-        if (b.kind === "pay") {
-          ok(t.amount <= d.balance);
-          d.balance -= t.amount;
-          d.history.push({ amount: t.amount, date, reference: t.reference });
-          d.payment = d.balance ? "Part paid" : "Paid";
-          action = "Payment received";
-        } else {
-          d.mandate = "Approved";
-          action = "Mandate approved";
+      }
+      if (kind === "sign") {
+        ok(d.contract && !d.contract.signed && !d.correction);
+        if (op === "accessCode") {
+          ok(
+            (t.count || 0) < 5 && (!t.last || now - t.last >= 30000),
+            "Wait 30 seconds between codes. Maximum five per link.",
+          );
+          const code = randomInt(1000000).toString().padStart(6, "0");
+          t.challenge = {
+            until: now + 300000,
+            tries: 0,
+            hash: digest(b.ticket + code),
+          };
+          t.last = now;
+          t.count = (t.count || 0) + 1;
+          delete t.proof;
+          log(d, "Contract access OTP");
+          await save("Access code", row);
+          return json({ locked: true, code });
+        }
+        if (op === "unlock") {
+          const challenge = t.challenge;
+          ok(
+            challenge?.until > now && challenge.tries < 5,
+            "Code expired or locked. Request a new code.",
+          );
+          if (!match(challenge.hash, digest(b.ticket + clean(b.code)))) {
+            challenge.tries++;
+            await save("Access failed", row);
+            fail("Incorrect signing code");
+          }
+          const proof = randomBytes(32).toString("hex");
+          t.proof = digest(proof);
+          t.verified = date;
+          t.accessUntil = now + 1800000;
+          delete t.challenge;
+          await save("Access verified", row);
+          return json({ proof });
+        }
+        if (
+          !t.proof ||
+          t.accessUntil <= now ||
+          !match(t.proof, digest(String(b.proof)))
+        ) {
+          if (op === "view") return json({ locked: true });
+          fail("Verify your private signing code first.");
+        }
+        if (op === "correction") {
+          ok(clean(b.reason), "Explain what needs correcting.");
+          d.correction = { reason: clean(b.reason), date };
+          d.status = "Correction requested";
+          delete s[key];
+          await save("Correction requested", row);
+          return json({ corrected: true });
         }
       }
-      delete s[b.kind];
+      function summary() {
+        const items = kind === "pack" ? t.items : d.pack || mandatory;
+        const c = d.contract;
+        const full = ["sign", "pack", "receipt"].includes(kind);
+        return {
+          contract: full
+            ? c
+            : {
+                customer: c.customer,
+                reference: c.reference,
+                package: c.package,
+                methodOfPayment: c.methodOfPayment,
+              },
+          amount: t.amount,
+          reference: t.reference,
+          balance: d.balance,
+          payment: d.payment,
+          mandate: d.mandate,
+          closed: d.closed,
+          pending: remaining(d),
+          ...(full && c.signed
+            ? {
+                items,
+                contents: Object.fromEntries(
+                  items.map((title: string) => [title, packText(d)[title]]),
+                ),
+              }
+            : {}),
+        };
+      }
+      if (op === "view") return json(summary());
+      if (["pdf", "certificate", "packPdf"].includes(op)) {
+        ok(["sign", "receipt", "pack"].includes(kind));
+        if (op === "pdf") return pdf(d.contract);
+        ok(d.contract.signed);
+        return pdf(
+          d.contract,
+          {
+            d,
+            items:
+              op === "certificate"
+                ? ["Electronic signature certificate"]
+                : summary().items,
+          },
+          op === "certificate",
+        );
+      }
+      ok(!["receipt", "pack"].includes(kind));
+      if (kind === "mandate" && op === "bank") {
+        d.mandate = "Awaiting bank authentication";
+        await save("Bank authentication", row);
+        return json(summary());
+      }
+      if (
+        ["pay", "mandate"].includes(kind) &&
+        ["cancel", "reject", "expire"].includes(op)
+      ) {
+        const status =
+          kind === "pay"
+            ? op === "cancel"
+              ? "Cancelled"
+              : "Failed"
+            : op === "expire"
+              ? "Expired"
+              : "Rejected";
+        if (kind === "pay") d.payment = status;
+        else d.mandate = status;
+        delete s[key];
+        await save(
+          (kind === "pay" ? "Payment " : "Mandate ") + status.toLowerCase(),
+          row,
+        );
+        return json({ ...summary(), result: status });
+      }
+      ok(op === "accept" && b.agree === true);
+      let action = "Signed",
+        receipt = "";
+      if (kind === "sign") {
+        const signature = clean(b.signature);
+        ok(
+          signature.toLowerCase() === d.contract.customer.toLowerCase(),
+          "Enter your full name as shown",
+        );
+        ok(
+          clean(b.initials) && clean(b.initials).length <= 12 && b.ack === true,
+          "Initials and acknowledgement required.",
+        );
+        const ink = b.ink || [];
+        ok(
+          Array.isArray(ink) &&
+            JSON.stringify(ink).length < 60000 &&
+            ink.every(
+              (line: any) =>
+                Array.isArray(line) &&
+                line.every(
+                  (p: any) =>
+                    Array.isArray(p) &&
+                    p.length === 2 &&
+                    p.every(
+                      (v: number, i: number) =>
+                        Number.isFinite(v) && v >= 0 && v <= (i ? 160 : 600),
+                    ),
+                ),
+            ),
+          "Clear and redraw your signature.",
+        );
+        d.archives ??= [];
+        d.archives.push({ ...d.contract, state: "Prepared" });
+        Object.assign(d.contract, {
+          signature,
+          initials: clean(b.initials),
+          ink,
+          signed: date,
+          state: "Signed",
+          consent: true,
+          accessVerified: t.verified,
+          method: "Demonstration only - no legal effect",
+        });
+        d.contract.seal = digest(JSON.stringify(d.contract));
+        d.status = "Signed";
+        log(d, "Signature confirmation");
+        receipt = issueLink(s, "receipt", { until: now + 1800000 });
+      } else if (kind === "pay") {
+        ok(t.amount <= d.balance);
+        d.balance -= t.amount;
+        d.history.push({ amount: t.amount, date, reference: t.reference });
+        d.payment = d.balance ? "Part paid" : "Paid";
+        action = "Payment received";
+      } else {
+        ok(
+          d.mandate === "Awaiting bank authentication",
+          "Start bank authentication first",
+        );
+        d.mandate = "Approved";
+        action = "Mandate approved";
+      }
+      delete s[key];
+      closeSale(d);
       await save(action, row);
-      return json({ contract: d.contract, done: true });
+      return json({ ...summary(), done: true, receipt });
     }
     if (op === "logout") {
       if (token) await service.auth.admin.signOut(token, "local");
@@ -394,7 +619,7 @@ export async function POST(req: Request) {
       );
       let key = id;
       if (!key) {
-        ok(!preview, "Invitations are disabled in preview");
+        fail("Invitations are disabled in the demonstration");
         ok(!clean(b.email).toLowerCase().endsWith("@lti-demo.example"));
         const { data, error } = await service.auth.admin.inviteUserByEmail(
           clean(b.email),
@@ -462,9 +687,22 @@ export async function POST(req: Request) {
       row.revision === b.revision && visible.data!.revision === row.revision,
       "Refresh this record",
     );
-    if (op === "pdf") {
-      ok(d.contract);
-      return pdf(d.contract);
+    if (["pdf", "packPdf", "certificate"].includes(op)) {
+      const c = b.archive !== undefined ? d.archives?.[b.archive] : d.contract;
+      ok(c);
+      if (op === "pdf") return pdf(c);
+      ok(c.signed && (op === "certificate" || d.pack));
+      return pdf(
+        c,
+        {
+          d,
+          items:
+            op === "certificate"
+              ? ["Electronic signature certificate"]
+              : d.pack,
+        },
+        op === "certificate",
+      );
     }
     let message = "",
       action = op;
@@ -500,6 +738,7 @@ export async function POST(req: Request) {
       }
       Object.assign(d, profile);
     } else if (op === "Send code") {
+      log(d, "Customer registration OTP");
       ok(sales && !d.contract);
       s.sent = (s.sent || []).filter((x: number) => x > now - 3600000);
       ok(
@@ -531,17 +770,87 @@ export async function POST(req: Request) {
         if (meeting) meeting.outcome = "Closed";
       }
       d.consultations.push({
-        ...fields(b, "when outcome notes followup"),
+        ...fields(b, "when outcome notes followup summary"),
         consent: !!b.consent,
         attached: !!b.attach,
         recorded: date,
       });
       if (!d.contract) d.status = "Consultation";
+    } else if (op === "Communication") {
+      ok(
+        sales &&
+          Object.hasOwn(communications, b.type) &&
+          b.type !== "Contract access OTP",
+      );
+      log(d, b.type, "Simulated message only");
+    } else if (op === "Meeting invitation" || op === "Meeting reminder") {
+      ok(
+        sales &&
+          d.consultations.some(
+            (x: any) => x.when === b.when && x.outcome === "Scheduled",
+          ),
+      );
+      const ticket = issueLink(s, "meeting", { when: b.when });
+      message = origin + "/#meeting/" + id + "/" + ticket;
+      log(d, op, b.when);
+    } else if (["Cancel", "Replace"].includes(op)) {
+      ok(
+        sales &&
+          d.contract &&
+          !d.contract.signed &&
+          !d.history.length &&
+          d.mandate !== "Approved",
+        "Only unpaid, unsigned agreements may be withdrawn.",
+      );
+      d.archives ??= [];
+      d.archives.push({
+        ...d.contract,
+        state: op === "Cancel" ? "Cancelled" : "Replaced",
+      });
+      for (const k of [
+        "contract",
+        "balance",
+        "payment",
+        "mandate",
+        "correction",
+      ])
+        delete d[k];
+      for (const k of [
+        "sign",
+        "pay",
+        "mandate",
+        "v2_sign",
+        "v2_pay",
+        "v2_mandate",
+      ])
+        delete s[k];
+      d.status = "Verified";
+    } else if (op === "Generate pack" || op === "Send pack") {
+      ok(sales && d.contract?.signed);
+      if (op === "Generate pack") {
+        d.pack = packChoices(d).filter(
+          (x) =>
+            mandatory.includes(x) ||
+            (Array.isArray(b.items) && b.items.includes(x)),
+        );
+        d.generated = date;
+      } else {
+        ok(d.pack, "Generate your pack first");
+        const ticket = issueLink(s, "pack", { items: d.pack });
+        d.packSent = date;
+        message = origin + "/#pack/" + id + "/" + ticket;
+        log(d, "Welcome pack delivery", d.pack.join(", "));
+        closeSale(d);
+      }
     } else if (
-      op === "Issue" ||
-      op === "Resend" ||
-      op === "Payment request" ||
-      op === "Mandate request"
+      [
+        "Draft",
+        "Prepare",
+        "Issue",
+        "Resend",
+        "Payment request",
+        "Mandate request",
+      ].includes(op)
     ) {
       const kind =
         op === "Payment request"
@@ -550,10 +859,10 @@ export async function POST(req: Request) {
             ? "mandate"
             : "sign";
       if (kind === "sign") {
-        ok(sales && d.verified && !d.contract?.signed);
-        if (op === "Issue") {
+        ok(sales && d.verified && !d.contract?.signed && !d.correction);
+        if (!d.contract) {
           ok(
-            !d.contract &&
+            ["Draft", "Issue", "Prepare"].includes(op) &&
               ["Card link", "DebiCheck", "Transfer"].includes(b.method),
           );
           delete s.otp;
@@ -566,6 +875,7 @@ export async function POST(req: Request) {
           d.contract = {
             company: settings!.company,
             reference: id,
+            version: (d.archives?.length || 0) + 1,
             customer: d.name,
             address: d.address,
             email: d.email,
@@ -574,45 +884,56 @@ export async function POST(req: Request) {
             methodOfPayment: b.method,
             package: p!.data,
           };
-          d.status = "Awaiting signature";
           d.balance = p!.data.price;
           d.payment = "Outstanding";
           d.mandate = "None";
-        } else ok(d.contract);
+        }
+        d.status =
+          op === "Draft"
+            ? "Draft"
+            : op === "Prepare"
+              ? "Prepared"
+              : "Awaiting signature";
+        d.contract.state = d.status;
+        if (op === "Draft" || op === "Prepare") {
+          delete s.v2_sign;
+          await save(op, row);
+          return json({ message: d.status });
+        }
       } else {
         ok(
-          demo &&
-            (sales || role === "finance") &&
-            d.contract?.signed &&
-            d.balance > 0,
+          (sales || role === "finance") &&
+            d.contract &&
+            d.contract.state !== "Draft" &&
+            !d.closed &&
+            !d.correction,
         );
-        if (kind === "mandate") d.mandate = "Requested";
+        if (kind === "mandate") {
+          ok(d.mandate !== "Approved");
+          d.mandate = "Requested";
+        }
       }
-      ok(
-        !s[kind] || now - s[kind].sent >= 60000,
-        "Wait one minute before resending",
-      );
-      const ticket = randomBytes(32).toString("hex"),
-        reference = crypto.randomUUID();
       const amount = kind === "pay" ? Number(b.amount) : 0;
       if (kind === "pay")
         ok(
           Number.isSafeInteger(amount) && amount > 0 && amount <= d.balance,
           "Invalid amount",
         );
-      s[kind] = {
-        simulation: demo,
-        hash: digest(ticket),
-        sent: now,
-        until: now + 86400000,
-        amount,
-        reference,
-      };
-      ok(origin, "Configure APP_URL");
-      message = origin + "/#" + [kind, id, ticket].join("/");
+      const ticket = issueLink(s, kind, { amount });
+      delete s[kind];
+      log(
+        d,
+        kind === "pay"
+          ? "Payment request"
+          : kind === "mandate"
+            ? "DebiCheck mandate request"
+            : "Secure contract delivery",
+        amount ? "R " + amount : "",
+      );
+      message = origin + "/#" + kind + "/" + id + "/" + ticket;
     } else fail();
     await save(action, row);
-    if (message && !demo) await deliver(d, "LTI Connect • " + message);
+    if (message && !demo) fail("Simulations require demonstration mode");
     return json({
       message: message ? (demo ? message : "Sent to customer") : "Saved",
     });
