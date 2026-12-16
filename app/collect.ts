@@ -2,39 +2,6 @@ import { department, types, status, phrases } from "./experience.ts";
 import { randomBytes, randomInt } from "node:crypto";
 const secret = () => randomBytes(32).toString("hex");
 export function configure(b: any, old: any, ok: any) {
-  if (b.workflow) {
-    const target = Number(b.target),
-      days = Number(b.days);
-    ok(
-      Number.isSafeInteger(target) &&
-        target >= 0 &&
-        Number.isInteger(days) &&
-        days >= 1 &&
-        days <= 365,
-    );
-    return { ...old, target, days };
-  }
-  if (b.staffAction) {
-    ok(
-      ["invite", "reset"].includes(b.staffAction) &&
-        typeof b.display === "string" &&
-        b.display.trim(),
-    );
-    const text = (
-      "Simulated " +
-      b.staffAction +
-      " · " +
-      b.display +
-      (b.staffAction === "invite" ? " · " + b.position + " · " + b.group : "")
-    ).slice(0, 160);
-    return {
-      ...old,
-      staffLog: [
-        { text, at: new Date().toISOString() },
-        ...(old.staffLog || []),
-      ].slice(0, 30),
-    };
-  }
   const copy = { ...old.copy };
   if (b.restore) return { ...old, copy: {} };
   if (b.policy)

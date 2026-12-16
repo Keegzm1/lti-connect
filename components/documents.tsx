@@ -261,12 +261,9 @@ function Comm({ url, replace = false }: any) {
     </article>
   );
 }
-function Create({ rows, send, policy, staff, profile }: any) {
-  const [rep, assign] = useState(rows[0]?.owner_id);
-  const options = rows.filter((l: any) => l.owner_id === rep);
-
+function Create({ rows, send, policy }: any) {
   const [id, pick] = useState(rows[0]?.id),
-    row = options.find((r: any) => r.id === id);
+    row = rows.find((r: any) => r.id === id);
   if (!row) return <p>Choose an open customer record first.</p>;
   return (
     <form
@@ -290,32 +287,9 @@ function Create({ rows, send, policy, staff, profile }: any) {
       }}
     >
       <label>
-        Sales representative
-        <select
-          value={rep}
-          disabled={!!profile}
-          onChange={(e) => {
-            assign(e.target.value);
-            pick(rows.find((r: any) => r.owner_id === e.target.value)?.id);
-          }}
-        >
-          {Array.from(new Set<string>(rows.map((r: any) => r.owner_id))).map(
-            (v) => (
-              <option key={v} value={v}>
-                {staff.find((s: any) => s.id === v)?.name || "Assigned"}
-              </option>
-            ),
-          )}
-        </select>
-      </label>
-      <label>
         Customer
-        <select
-          disabled={!!profile}
-          value={id}
-          onChange={(e) => pick(e.target.value)}
-        >
-          {options.map((r: any) => (
+        <select value={id} onChange={(e) => pick(e.target.value)}>
+          {rows.map((r: any) => (
             <option key={r.id} value={r.id}>
               {r.data.name}
             </option>
@@ -379,8 +353,6 @@ export function Documents({ app, run, open, profile }: any) {
     policy = settings.experience || {},
     admin = ["superadmin", "admin"].includes(me.role),
     sales = admin || ["rep", "manager"].includes(me.role);
-  const [view, change] = useState("All requests"),
-    [metric, drill] = useState("");
   const [creating, toggle] = useState(false),
     [filters, filter] = useState<any>({}),
     [result, show] = useState<any>({});
@@ -406,17 +378,10 @@ export function Documents({ app, run, open, profile }: any) {
         Representative: rep?.name || r.owner_id.slice(0, 8),
         Team: rep?.team || "Restricted",
         Status: status(q),
-        Customer: r.data.name,
-        "Request date": q.created.slice(0, 10),
-        "Submission deadline": q.deadline.slice(0, 10),
       };
     }),
   );
   const choices: any = {
-    Customer: [],
-    "Request date": [],
-    "Submission deadline": [],
-    "Document status": [],
     Representative: [],
     Team: [],
     Type: [],
@@ -424,66 +389,29 @@ export function Documents({ app, run, open, profile }: any) {
     Status: [],
   };
   const values = (a: any, k: string) =>
-    k === "Document status"
-      ? a.q.items.map((i: any) => i.state || "Requested")
-      : k === "Type" || k === "Reviewer"
-        ? a.q.items.map((i: any) => (k === "Type" ? i.label : i.reviewer))
-        : [a[k]];
-  const base = all.filter((a: any) =>
+    k === "Type" || k === "Reviewer"
+      ? a.q.items.map((i: any) => (k === "Type" ? i.label : i.reviewer))
+      : [a[k]];
+  const list = all.filter((a: any) =>
     Object.keys(choices).every(
       (k) => !filters[k] || values(a, k).includes(filters[k]),
     ),
   );
-  function test(a: any, k: string) {
-    const has = (...states: string[]) =>
-      a.q.items.some((i: any) => states.includes(i.state));
-    switch (k) {
-      case "Outstanding requests":
-        return (
-          !["Approved", "Revoked", "Expired"].includes(a.Status) && !a.q.final
-        );
-      case "Awaiting review":
-        return !a.q.revoked && has("Submitted", "Under review");
-      case "Replacements":
-        return has("Resubmission required");
-      case "Expired":
-        return a.Status === "Expired";
-      case "Sales delayed":
-        return blocked(a.q);
-      case "Avg. collection":
-        return !!a.q.first;
-      default:
-        return !k || has(k);
-    }
-  }
-  const group = (
-    {
-      "By Document Type": "Type",
-      "By Sales Representative": "Representative",
-      "By Customer": "Customer",
-    } as any
-  )[view];
-  const list = base.filter(
-    (a: any) =>
-      test(a, metric) &&
-      (view !== "Review Queue" || test(a, "Awaiting review")),
-  );
-  const items = base.flatMap((x: any) => x.q.items),
-    times = base.filter((x: any) => x.q.first),
+  const items = list.flatMap((x: any) => x.q.items),
+    times = list.filter((x: any) => x.q.first),
     count = (v: string) => items.filter((i: any) => i.state === v).length;
   const stats = {
-    "Outstanding requests": base.filter(
+    "Outstanding requests": list.filter(
       (x: any) =>
         !["Approved", "Revoked", "Expired"].includes(x.Status) && !x.q.final,
     ).length,
-    "Awaiting review": base.filter((a: any) => test(a, "Awaiting review"))
-      .length,
+    "Awaiting review": count("Submitted") + count("Under review"),
     Approved: count("Approved"),
     Rejected: count("Rejected"),
     Replacements: count("Resubmission required"),
-    Expired: base.filter((x: any) => x.Status === "Expired").length,
+    Expired: list.filter((x: any) => x.Status === "Expired").length,
     "Sales delayed": new Set(
-      base.filter((a: any) => blocked(a.q)).map((a: any) => a.r.id),
+      list.filter((a: any) => blocked(a.q)).map((a: any) => a.r.id),
     ).size,
     "Avg. collection": times.length
       ? (
@@ -506,57 +434,12 @@ export function Documents({ app, run, open, profile }: any) {
         <>
           <div className="docstats">
             {Object.entries(stats).map(([k, v]) => (
-              <button
-                key={k}
-                aria-pressed={metric === k}
-                onClick={() => {
-                  change("All requests");
-                  drill(metric === k ? "" : k);
-                }}
-              >
+              <div key={k}>
                 <strong>{v}</strong>
                 {k}
-              </button>
+              </div>
             ))}
           </div>
-          <div className="tabs">
-            {[
-              "All requests",
-              "By Document Type",
-              "By Sales Representative",
-              "By Customer",
-              "Review Queue",
-            ].map((v) => (
-              <button
-                key={v}
-                aria-pressed={v === view}
-                onClick={() => {
-                  change(v);
-                  drill("");
-                }}
-              >
-                {v}
-              </button>
-            ))}
-          </div>
-          {group && (
-            <div>
-              {Array.from(
-                new Set<string>(base.flatMap((a: any) => values(a, group))),
-              ).map((v) => (
-                <button
-                  key={v}
-                  onClick={() => {
-                    filter({ ...filters, [group]: v });
-                    change("All requests");
-                  }}
-                >
-                  {v} ·{" "}
-                  {base.filter((a: any) => values(a, group).includes(v)).length}
-                </button>
-              ))}
-            </div>
-          )}
           <div className="docrow">
             {Object.keys(choices).map((k) => (
               <select
@@ -576,17 +459,6 @@ export function Documents({ app, run, open, profile }: any) {
           </div>
         </>
       )}
-      {!profile && (
-        <button
-          onClick={() => {
-            filter({});
-            drill("");
-            change("All requests");
-          }}
-        >
-          Clear Filters
-        </button>
-      )}
       {sales && !profile?.data.closed && (
         <button onClick={() => toggle(!creating)}>
           {creating ? "Close form" : "Request Documents"}
@@ -595,7 +467,7 @@ export function Documents({ app, run, open, profile }: any) {
       {creating && (
         <Create
           rows={rows.filter((r: any) => !r.data.closed)}
-          {...{ send, policy, staff, profile }}
+          {...{ send, policy }}
         />
       )}
       {result.link && (
@@ -608,7 +480,7 @@ export function Documents({ app, run, open, profile }: any) {
       )}
       {!list.length && <p>No matching requests.</p>}
       {list.map(({ q, r, Status }: any) => (
-        <article id={"hit-" + q.key} key={q.key}>
+        <article key={q.key}>
           <small>
             {q.key.slice(0, 8)} · {Status}
           </small>
