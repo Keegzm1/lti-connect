@@ -181,7 +181,13 @@ export function Portal({ access, request }: any) {
     if (started.current) return;
     started.current = true;
     act(
-      pay || bank ? "payment" : kind === "pack" ? "pack" : "welcome",
+      kind === "meeting"
+        ? "meeting"
+        : pay || bank
+          ? "payment"
+          : kind === "pack"
+            ? "pack"
+            : "welcome",
       "view",
       {},
       kind === "pack" ? "pack" : "home",
@@ -286,7 +292,12 @@ export function Portal({ access, request }: any) {
         ) : kind === "meeting" ? (
           <section>
             <h2>{data.customer}</h2>
-            {data.when && <p>{when(data.when)}</p>}
+            {data.when && (
+              <p>
+                {when(data.when)} · {data.duration} minutes · {data.platform}{" "}
+                (simulated)
+              </p>
+            )}
             {data.joined ? (
               <>
                 <p>

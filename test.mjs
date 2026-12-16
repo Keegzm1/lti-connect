@@ -8,6 +8,7 @@ create function auth.uid() returns uuid language sql as $$ select current_settin
 await db.exec(readFileSync("schema.sql", "utf8"));
 await db.exec(readFileSync("preview-access.sql", "utf8"));
 await db.exec(readFileSync("upgrade-v02.sql", "utf8"));
+await db.exec(readFileSync("calendar.sql", "utf8"));
 const ids = Array.from({ length: 7 }, () => crypto.randomUUID());
 for (const [i, id] of ids.entries()) {
   await db.query("insert into auth.users values($1)", [id]);

@@ -3,9 +3,10 @@ import { Brand } from "../components/brand";
 import { Desk } from "../components/desk";
 import { Portal } from "../components/portal";
 import { OTP, JourneyLoader, type Stage } from "../components/journey";
-import { recording } from "./journey";
+import { CalendarCentre } from "../components/calendar";
 import { useState, useEffect, useRef } from "react";
 import {
+  CalendarClock,
   Menu,
   LayoutDashboard,
   Users,
@@ -136,9 +137,11 @@ export default function Home() {
         Issue: "contract",
         Resend: "contract",
         "Meeting invitation": "meeting",
+        "Meeting reminder": "meeting",
       } as Record<string, Stage>
     )[body.op];
     if (stage) processing(stage);
+    let response: any = {};
     wait(true);
     say("");
     try {
@@ -153,11 +156,13 @@ export default function Home() {
         ]);
         if (["pdf", "certificate", "packPdf"].includes(body.op)) return;
 
+        response = r;
         say(r.message || "Saved");
         change(null);
         if (body.op === "Created") show("Leads");
       }
       set(await request({ op: "load" }, t));
+      return { ok: true, ...response };
     } catch (e: any) {
       if (["Verify", "Resend", "Issue"].includes(body.op))
         try {
@@ -171,6 +176,7 @@ export default function Home() {
         set(null);
         session("");
       }
+      return { ok: false, error: e.message };
     } finally {
       processing(null);
       lock.current = false;
@@ -201,6 +207,19 @@ export default function Home() {
       run({ op: "load" }, t);
     } else start(true);
   }, []);
+  useEffect(() => {
+    if (!app || link || !token) return;
+    const sync = () => {
+      if (
+        document.visibilityState === "visible" &&
+        !document.querySelector("dialog[open]") &&
+        !lock.current
+      )
+        void run({ op: "load" }, token);
+    };
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, [!!app, token, link]);
   function form(
     op: string,
     children: React.ReactNode,
@@ -321,6 +340,7 @@ export default function Home() {
   const nav: any = {
     Overview: LayoutDashboard,
     Leads: Users,
+    ...(sales && { "Calendar & Meetings": CalendarClock }),
     Consultations: CalendarDays,
     Contracts: FileText,
     Payments: Wallet,
@@ -402,7 +422,13 @@ export default function Home() {
       </section>
     );
   }
-  function open(id: string) {
+  function open(id: string, profile = false) {
+    if (profile) {
+      show("Leads");
+      choose("All");
+      search("");
+    }
+    window.scrollTo(0, 0);
     select(id);
     change(null);
     say("");
@@ -532,7 +558,9 @@ export default function Home() {
               </B>
             )}
           </div>
-          {row ? (
+          {view === "Calendar & Meetings" && !row ? (
+            <CalendarCentre {...{ app, run, open }} />
+          ) : row ? (
             <div className="grid xl:grid-cols-2 gap-5 items-start">
               <div className="space-y-5">
                 <section>
@@ -608,109 +636,11 @@ export default function Home() {
                     </>
                   )}
                 </section>
-                <section>
-                  <h2>Consultations</h2>
-                  {d.consultations.map((c: any, i: number) => (
-                    <article key={i}>
-                      <b>
-                        {dt(c.when)} · {c.outcome}
-                      </b>
-                      <p>
-                        {c.notes} {c.followup}
-                      </p>
-                      <p>{c.summary}</p>
-                      {sales && c.outcome === "Scheduled" && (
-                        <div className="actions">
-                          {["Meeting invitation", "Meeting reminder"].map(
-                            (op) => (
-                              <B
-                                key={op}
-                                variant="outline"
-                                onClick={() =>
-                                  run({ ...ref, op, when: c.when })
-                                }
-                              >
-                                {op}
-                              </B>
-                            ),
-                          )}
-                          <B
-                            onClick={() =>
-                              run({
-                                ...ref,
-                                op: "Meeting invitation",
-                                when: c.when,
-                              })
-                            }
-                          >
-                            Launch meeting
-                          </B>
-                        </div>
-                      )}
-                      <p>Consent {c.consent ? "recorded" : "absent"}</p>
-                      {c.attached && (
-                        <>
-                          <p>Simulated transcript — {recording}</p>
-                          <B
-                            onClick={() =>
-                              speechSynthesis.speak(
-                                new SpeechSynthesisUtterance(recording),
-                              )
-                            }
-                          >
-                            Play simulated recording
-                          </B>
-                        </>
-                      )}
-                    </article>
-                  ))}
-                  {sales && (
-                    <details>
-                      <summary>Add consultation or outcome</summary>
-                      {form(
-                        "Consultation",
-                        <>
-                          <Field
-                            name="when"
-                            label="Meeting time"
-                            type="datetime-local"
-                          />
-                          <Field
-                            name="outcome"
-                            label="Outcome"
-                            options={[
-                              "Scheduled",
-                              "Completed",
-                              "Follow up",
-                              "Cancelled",
-                            ]}
-                          />
-                          <Field name="notes" label="Notes" optional />
-                          <Field
-                            name="summary"
-                            label="Customer meeting summary"
-                            optional
-                          />
-                          <Field name="followup" label="Next action" optional />
-                          <Field
-                            type="checkbox"
-                            label="Customer consents to recording and transcription"
-                            name="consent"
-                          />
-                          {demo && (
-                            <Field
-                              type="checkbox"
-                              label="Attach simulated recording and transcript"
-                              name="attach"
-                            />
-                          )}
-                        </>,
-                        ref,
-                        "Record consultation",
-                      )}
-                    </details>
-                  )}
-                </section>
+                <CalendarCentre
+                  {...{ app, run, open }}
+                  profile={key}
+                  key={key}
+                />
               </div>
               <div className="space-y-5">
                 <Desk
@@ -792,6 +722,13 @@ export default function Home() {
                     );
                   })}
               </div>
+              {sales && (
+                <CalendarCentre
+                  {...{ app, run, open }}
+                  dashboard
+                  visit={() => go("Calendar & Meetings")}
+                />
+              )}
               <div className="grid xl:grid-cols-[1.6fr_1fr] gap-5">
                 <section>
                   <h2>Monthly sales</h2>

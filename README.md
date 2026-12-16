@@ -32,3 +32,7 @@ Scope SUPABASE_URL, DEMO_PROJECT_URL (same URL), SUPABASE_ANON_KEY, LTI_PREVIEW_
 Optimized builds on Vercel Preview require explicit demo mode. Authentication is limited to enabled seeded demo staff. Invitations are blocked. The V0.2 API refuses non-demo operation. GET /api reports configuration presence only, not service health. Confirm connectivity by signing in and reloading a saved record. A new deployment is needed after changing Vercel variables.
 
 For a fresh preview database, also run preview-access.sql. Create a confirmed Supabase Auth user worker@lti-server.example with a unique random password of at least 32 bytes. Put this password in the Sensitive preview worker variable. Insert its UUID into lti_private.preview_worker(id). Never grant the worker a staff profile. Only the preview server uses it for restricted record operations. Do not give Vercel Preview the project service key. The local seed process still requires an administrator key.
+
+### Meeting centre setup
+
+For an existing V0.2 database apply calendar.sql once. To include the fictional 35-appointment walkthrough, run calendar-demo.sql **before** calendar.sql in the same transaction, after the five demo reps and their leads exist. This order permits an intentional conflict for training. Do not rerun account seeding. Both scripts have already been applied to the hosted isolated preview. Staff manage appointments from Calendar & Meetings or the lead profile. Use the simulated customer link in the invitation or reminder to exercise the customer loader and join flow.

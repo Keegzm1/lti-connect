@@ -30,3 +30,13 @@ Preview release for Leisure Travel International. Built on demo/lti-connect with
 - Demo inbox access is simulated, not a second independent delivery channel. Keep the preview protected. The signing certificate documents a demonstration only. Browser controls alone are not production authorisation.
 - Meeting launch is a simulation. Recording playback uses speech synthesis. The PDF references the online playback instead of embedding an audio file. Additional supporting material is an illustrative travel checklist.
 - Obtain final vector artwork approval, legally approved terms, real identity and delivery providers, regulated payment integrations, certificate validation, tamper-resistant retention and a security review before any live rollout. This branch deliberately blocks non-demo API operations.
+
+## V0.2 · Calendar & Meetings
+
+- Open the Meeting centre on Overview or select Calendar & Meetings. Day, Monday-based week, month and agenda use the browser time zone. Agenda lists appointments from the selected date. Choose the Conflict filter to find the demonstration overlap.
+- The calendar and customer profile use the same consultation records, meeting references and editor. Changes save immediately. Refresh when returning from another tab or after another employee edits the same record. Stale revisions are rejected.
+- Managers and administrators can transfer hosting within the owner's team. Lead ownership is independent. A host without lead access receives a limited meeting view and can launch the simulation. The owner and managers handle customer information, edits, reminders and recordings. Finance and compliance retain only their assigned profile access.
+- Availability indicates a scheduled appointment covering the current minute. Workload counts ongoing and future bookings per host. Conversion counts completed meetings followed by a signed agreement on the linked lead. It does not attribute marketing credit.
+- Appointment conflicts are checked in the editor and again in PostgreSQL across leads. The demonstration intentionally includes an overlapping pair, historical outcomes, transfers and reschedules. Meeting invitations have separate tokens and invalidate on changes of time, host or active status.
+- Outlook, Microsoft 365, Google Calendar, Teams, Meet and Zoom are not connected. The platform field and optional external event reference are reserved for future connectors. No paid calendar libraries or message providers were added.
+- Local checks cover fixture idempotency, role visibility, host-only projections, transfer permissions, consent, back-to-back bookings and conflict rejection.

@@ -1,3 +1,4 @@
+import { editMeeting, normalizeMeeting } from "../meetings.ts";
 import { brandPaths } from "../brand.ts";
 import {
   mark,
@@ -265,6 +266,12 @@ export async function POST(req: Request) {
             op: action,
             item,
           });
+      if (error?.message?.includes("meeting conflict"))
+        fail(
+          "Scheduling conflict. The host is busy. Choose another time or host.",
+        );
+      if (error?.message?.includes("invalid meeting host"))
+        fail("Choose an active host from the lead owner’s team.");
       ok(!error, "Change rejected. Refresh and check permissions.");
     }
     async function getLead() {
@@ -306,7 +313,10 @@ export async function POST(req: Request) {
       const row = await getLead(),
         d = row.data,
         s = row.secrets,
-        key = "v2_" + kind,
+        key =
+          kind === "meeting" && s["meeting_" + digest(b.ticket)]
+            ? "meeting_" + digest(b.ticket)
+            : "v2_" + kind,
         t = s[key];
       ok(
         t?.until > now && match(t.hash, digest(b.ticket)),
@@ -314,15 +324,21 @@ export async function POST(req: Request) {
       );
       if (kind === "meeting") {
         const meeting = d.consultations.find(
-          (m: any) => m.when === t.when && m.outcome === "Scheduled",
+          (m: any) =>
+            (!t.meetingId || m.id === t.meetingId) &&
+            m.when === t.when &&
+            m.outcome === "Scheduled",
         );
         ok(meeting, "This meeting is no longer scheduled.");
         if (op === "join") {
           meeting.joined = date;
+          meeting.confirmation = "Confirmed";
           await save("Meeting joined", row);
         }
         return json({
           when: meeting.when,
+          duration: meeting.duration || 30,
+          platform: meeting.platform || "LTI Room",
           joined: op === "join",
           customer: d.name,
         });
@@ -600,6 +616,7 @@ export async function POST(req: Request) {
     const { data: settings } = await db.from("settings").select().single();
     if (op === "load") {
       const results = await Promise.all([
+        db.rpc("calendar_scope"),
         db.from("staff").select(),
         db.from("packages").select(),
         db
@@ -614,8 +631,19 @@ export async function POST(req: Request) {
         results.every((r) => !r.error),
         "Could not load records",
       );
-      const [staff, packages, leads, events] = results.map((r) => r.data);
-      return json({ me, staff, packages, leads, events, settings, demo });
+      const [calendar, staff, packages, leads, events] = results.map(
+        (r) => r.data,
+      );
+      return json({
+        calendar,
+        me,
+        staff,
+        packages,
+        leads,
+        events,
+        settings,
+        demo,
+      });
     }
     if (op === "Configure") {
       ok(role === "superadmin" && clean(b.company));
@@ -726,6 +754,26 @@ export async function POST(req: Request) {
             );
         }
       ok(admin || role === "manager");
+      if (row.owner_id !== b.owner_id) {
+        d.consultations = d.consultations.map((item: any) =>
+          item.outcome === "Scheduled"
+            ? {
+                ...item,
+                host: b.owner_id,
+                changes: [
+                  ...(item.changes || []),
+                  {
+                    action: "Lead reassigned",
+                    previousHost: item.host || row.owner_id,
+                    at: date,
+                  },
+                ],
+              }
+            : item,
+        );
+        for (const k of Object.keys(s))
+          if (k.startsWith("meeting_") || k === "v2_meeting") delete s[k];
+      }
       row.owner_id = b.owner_id;
       if (admin) {
         row.finance_id = b.finance_id || null;
@@ -763,20 +811,59 @@ export async function POST(req: Request) {
       d.status = "Verified";
       action = "Verified via " + d.channel;
     } else if (op === "Consultation") {
-      ok(sales && Number.isFinite(Date.parse(b.when)));
-      ok(!b.attach || (demo && b.consent), "Consent required");
-      if (b.outcome !== "Scheduled") {
-        const meeting = d.consultations.find(
-          (c: any) => c.when === b.when && c.outcome === "Scheduled",
+      ok(sales);
+      const list = d.consultations.map((m: any, i: number) =>
+        normalizeMeeting(m, row.owner_id, id + "-" + i),
+      );
+      const previous = b.meetingId
+        ? list.find((m: any) => m.id === b.meetingId)
+        : !b.create && b.outcome !== "Scheduled"
+          ? list.find(
+              (m: any) => m.when === b.when && m.outcome === "Scheduled",
+            )
+          : undefined;
+      ok(!b.meetingId || previous, "Meeting unavailable.");
+      let event;
+      try {
+        event = editMeeting(
+          b,
+          row.owner_id,
+          previous,
+          admin || role === "manager",
         );
-        if (meeting) meeting.outcome = "Closed";
+      } catch (e: any) {
+        fail(e.message);
       }
-      d.consultations.push({
-        ...fields(b, "when outcome notes followup summary"),
-        consent: !!b.consent,
-        attached: !!b.attach,
-        recorded: date,
-      });
+      if (event!.host !== row.owner_id && event!.host !== previous?.host) {
+        const team = await db
+          .from("staff")
+          .select("id,team,role,enabled")
+          .in("id", [row.owner_id, event!.host]);
+        ok(
+          team.data?.length === 2 &&
+            team.data[0].team === team.data[1].team &&
+            team.data.every((x) => x.role === "rep" && x.enabled),
+          "Choose an active representative on the same team.",
+        );
+      }
+      if (previous) {
+        if (
+          previous.when !== event!.when ||
+          previous.host !== event!.host ||
+          event!.outcome !== "Scheduled"
+        ) {
+          for (const k of Object.keys(s))
+            if (
+              (k.startsWith("meeting_") || k === "v2_meeting") &&
+              (s[k].meetingId === previous.id ||
+                (s[k].when === previous.when && !s[k].meetingId))
+            )
+              delete s[k];
+        }
+        d.consultations = list.map((m: any) =>
+          m.id === previous.id ? event : m,
+        );
+      } else d.consultations = [...list, event];
       if (!d.contract) d.status = "Consultation";
     } else if (op === "Communication") {
       ok(
@@ -786,15 +873,27 @@ export async function POST(req: Request) {
       );
       log(d, b.type, "Simulated message only");
     } else if (op === "Meeting invitation" || op === "Meeting reminder") {
-      ok(
-        sales &&
-          d.consultations.some(
-            (x: any) => x.when === b.when && x.outcome === "Scheduled",
-          ),
+      const meeting = d.consultations.find(
+        (x: any) =>
+          (b.meetingId && x.id ? x.id === b.meetingId : x.when === b.when) &&
+          x.outcome === "Scheduled",
       );
-      const ticket = issueLink(s, "meeting", { when: b.when });
+      ok(sales && meeting, "Schedule an active appointment first.");
+      const ticket = randomBytes(32).toString("hex");
+      const hash = digest(ticket);
+      for (const k of Object.keys(s))
+        if (k.startsWith("meeting_") && s[k].until <= now) delete s[k];
+      s["meeting_" + hash] = {
+        hash,
+        when: meeting.when,
+        meetingId: meeting.id,
+        until: Math.max(
+          now + 86400000,
+          Date.parse(meeting.when) + (meeting.duration || 30) * 60000,
+        ),
+      };
       message = origin + "/#meeting/" + id + "/" + ticket;
-      log(d, op, b.when);
+      log(d, op, meeting.when);
     } else if (["Cancel", "Replace"].includes(op)) {
       ok(sales && d.contract && !d.contract.signed);
       if (

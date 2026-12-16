@@ -6,7 +6,7 @@
     "build": "next build --webpack",
     "dev": "next dev",
     "start": "next start",
-    "test": "node test.mjs && node workflow.test.mjs"
+    "test": "node test.mjs && node workflow.test.mjs && node calendar.test.mjs"
   },
   "keywords": [],
   "author": "",
