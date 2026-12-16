@@ -1,6 +1,14 @@
 "use client";
 import { Brand } from "../components/brand";
 import { Desk } from "../components/desk";
+import { Copy } from "../components/journey";
+import {
+  Documents,
+  CustomerCollect,
+  Experience,
+} from "../components/documents";
+import { line, blocked, status } from "./experience";
+import { FolderLock } from "lucide-react";
 import { Portal } from "../components/portal";
 import { OTP, JourneyLoader, type Stage } from "../components/journey";
 import { CalendarCentre } from "../components/calendar";
@@ -87,6 +95,7 @@ function session(value?: string) {
   }
 }
 export default function Home() {
+  const [copy, setCopy] = useState<any>({});
   const [app, set] = useState<any>(),
     [token, auth] = useState(""),
     [link, portal] = useState<any>(),
@@ -150,14 +159,19 @@ export default function Home() {
         auth(t);
         session(t);
       } else if (body.op !== "load") {
-        const [r] = await Promise.all([
-          request(body, t),
-          new Promise((r) => setTimeout(r, stage ? 680 : 0)),
-        ]);
+        const r = await request(body, t);
         if (["pdf", "certificate", "packPdf"].includes(body.op)) return;
 
         response = r;
-        say(r.message || "Saved");
+        say(
+          r.message ||
+            (["Created", "Verify", "Generate pack", "Send pack"].includes(
+              body.op,
+            ) &&
+              stage &&
+              line(app.settings.experience?.copy, stage, true)) ||
+            "Saved",
+        );
         change(null);
         if (body.op === "Created") show("Leads");
       }
@@ -189,8 +203,19 @@ export default function Home() {
       [kind, id, ticket] = fragment.split("/");
     if (
       ticket &&
-      ["sign", "pay", "mandate", "receipt", "meeting", "pack"].includes(kind)
+      [
+        "collect",
+        "sign",
+        "pay",
+        "mandate",
+        "receipt",
+        "meeting",
+        "pack",
+      ].includes(kind)
     ) {
+      request({ op: "copy" }, "")
+        .then(setCopy)
+        .catch(() => {});
       portal({ kind, id, ticket });
       start(true);
       return;
@@ -257,7 +282,16 @@ export default function Home() {
       </button>
     </div>
   );
-  if (link) return <Portal access={link} request={request} />;
+  if (link)
+    return (
+      <Copy.Provider value={copy}>
+        {link.kind === "collect" ? (
+          <CustomerCollect access={link} request={request} />
+        ) : (
+          <Portal access={link} request={request} />
+        )}
+      </Copy.Provider>
+    );
   if (!ready) return <JourneyLoader stage="welcome" />;
   if (!app)
     return (
@@ -340,6 +374,8 @@ export default function Home() {
   const nav: any = {
     Overview: LayoutDashboard,
     Leads: Users,
+    "Document Centre": FolderLock,
+    ...(admin && { "Journey Experience": Settings }),
     ...(sales && { "Calendar & Meetings": CalendarClock }),
     Consultations: CalendarDays,
     Contracts: FileText,
@@ -347,7 +383,7 @@ export default function Home() {
     Packages: Package,
     ...(admin && { Team: ShieldCheck }),
     Activity: History,
-    ...(root && { Settings }),
+    ...(admin && { Settings }),
   };
   const reps = staff
     .filter((s: any) => s.role === "rep" && s.enabled)
@@ -458,599 +494,645 @@ export default function Home() {
           : a.data[sort].localeCompare(b.data[sort]),
     );
   return (
-    <div className={collapsed ? "compact" : ""}>
-      {toast}
-      <aside className={mobile ? "visibleNav" : ""}>
-        {logo}
-        <small>{app.settings.company}</small>
-        {Object.keys(nav).map((v) => {
-          const Icon = nav[v];
-          return (
-            <button
-              title={v}
-              key={v}
-              className={view === v ? "active" : ""}
-              onClick={() => go(v)}
-            >
-              <Icon size={19} />
-              <span>{v}</span>
-            </button>
-          );
-        })}
-        <div className="mt-auto" />
-        <button title="Password" onClick={() => go("Password")}>
-          <Settings size={18} />
-          <span>My password</span>
-        </button>
-        <button
-          title="Sign out"
-          onClick={async () => {
-            session("");
-            await request({ op: "logout" }).catch(() => {});
-            location.replace("/");
-          }}
-        >
-          <LogOut size={18} />
-          <span>Sign out</span>
-        </button>
-      </aside>
-      {mobile && (
-        <button
-          aria-label="Close menu"
-          className="fixed inset-0 bg-black/30 z-10 lg:hidden"
-          onClick={() => drawer(false)}
-        />
-      )}
-      <main>
-        {operation && <JourneyLoader stage={operation} compact light />}
-        <header>
+    <Copy.Provider value={app.settings.experience?.copy}>
+      <div className={collapsed ? "compact" : ""}>
+        {toast}
+        <aside className={mobile ? "visibleNav" : ""}>
+          {logo}
+          <small>{app.settings.company}</small>
+          {Object.keys(nav).map((v) => {
+            const Icon = nav[v];
+            return (
+              <button
+                title={v}
+                key={v}
+                className={view === v ? "active" : ""}
+                onClick={() => go(v)}
+              >
+                <Icon size={19} />
+                <span>{v}</span>
+              </button>
+            );
+          })}
+          <div className="mt-auto" />
+          <button title="Password" onClick={() => go("Password")}>
+            <Settings size={18} />
+            <span>My password</span>
+          </button>
           <button
-            aria-label="Menu"
-            onClick={() =>
-              innerWidth < 1024 ? drawer(!mobile) : toggle(!collapsed)
-            }
+            title="Sign out"
+            onClick={async () => {
+              session("");
+              await request({ op: "logout" }).catch(() => {});
+              location.replace("/");
+            }}
           >
-            <Menu />
+            <LogOut size={18} />
+            <span>Sign out</span>
           </button>
-          <b className="mr-auto">{demo ? "Demo workspace" : "Workspace"}</b>
-          <button aria-label="Refresh" onClick={() => run({ op: "load" })}>
-            <RefreshCw size={17} />
-          </button>
-          <button title="Notifications" onClick={() => go("Notifications")}>
-            <Bell size={20} />
-          </button>
-          <div className="avatar">{me.name[0]}</div>
-          <div className="hidden sm:block">
-            <b>{me.name}</b>
-            <p>
-              {me.role} {me.team}
-            </p>
-          </div>
-        </header>
-        <p className="px-5 py-2 !m-0 !text-xs bg-blue-50">
-          V0.2 · Fictional data only. Browser restrictions are simulated and do
-          not constitute production authorisation.
-        </p>
-        <div className="max-w-[1500px] mx-auto p-4 md:p-8 space-y-5">
-          <div className="flex justify-between items-center flex-wrap gap-3">
-            <div>
-              {row && <button onClick={() => open("")}>← {view}</button>}
-              <h1>
-                {row ? d.name : view === "Overview" ? "Sales overview" : view}
-              </h1>
+        </aside>
+        {mobile && (
+          <button
+            aria-label="Close menu"
+            className="fixed inset-0 bg-black/30 z-10 lg:hidden"
+            onClick={() => drawer(false)}
+          />
+        )}
+        <main>
+          {operation && <JourneyLoader stage={operation} compact light />}
+          <header>
+            <button
+              aria-label="Menu"
+              onClick={() =>
+                innerWidth < 1024 ? drawer(!mobile) : toggle(!collapsed)
+              }
+            >
+              <Menu />
+            </button>
+            <b className="mr-auto">{demo ? "Demo workspace" : "Workspace"}</b>
+            <button aria-label="Refresh" onClick={() => run({ op: "load" })}>
+              <RefreshCw size={17} />
+            </button>
+            <button title="Notifications" onClick={() => go("Notifications")}>
+              <Bell size={20} />
+            </button>
+            <div className="avatar">{me.name[0]}</div>
+            <div className="hidden sm:block">
+              <b>{me.name}</b>
               <p>
-                {row
-                  ? "LTI-" + short(key) + " · " + d.status
-                  : view === "Overview"
-                    ? new Date().toLocaleDateString("en-GB", {
-                        weekday: "long",
-                        day: "numeric",
-                        month: "long",
-                        year: "numeric",
-                      })
-                    : app.settings.company}
+                {me.role} {me.team}
               </p>
             </div>
-            {sales && !row && view !== "New lead" && (
-              <B onClick={() => go("New lead")}>
-                <Plus size={17} />
-                New lead
-              </B>
-            )}
-          </div>
-          {view === "Calendar & Meetings" && !row ? (
-            <CalendarCentre {...{ app, run, open }} />
-          ) : row ? (
-            <div className="grid xl:grid-cols-2 gap-5 items-start">
-              <div className="space-y-5">
-                <section>
-                  <h2>Customer details</h2>
-                  <b>
-                    {d.email} · {d.mobile}
-                  </b>
-                  <p>{d.address}</p>
-                  <p>
-                    {owner(row.owner_id)?.name} {owner(row.owner_id)?.team} ·{" "}
-                    {d.source}
-                  </p>
-                  <p>
-                    {packages.find((x: any) => x.id === d.interest)?.data.name}{" "}
-                    · {d.notes}
-                  </p>
-                  <p>
-                    Created {dt(row.created_at)} · Updated {dt(row.updated_at)}
-                  </p>
-                  {sales && !d.contract && (
-                    <details>
-                      <summary>Edit customer</summary>
-                      {customer(d)}
-                    </details>
-                  )}
-                  {(admin || me.role === "manager") && (
-                    <details>
-                      <summary>Assignments</summary>
-                      {form(
-                        "Assigned",
-                        <>
-                          <Field
-                            name="owner_id"
-                            label="Representative"
-                            options={reps}
-                            value={row.owner_id}
-                          />
-                          {admin &&
-                            ["finance", "compliance"].map((r) => (
-                              <Field
-                                key={r}
-                                name={r + "_id"}
-                                value={row[r + "_id"]}
-                                options={staff.filter(
-                                  (s: any) => s.role === r && s.enabled,
-                                )}
-                                label={r}
-                                optional
-                              />
-                            ))}
-                        </>,
-                        ref,
-                        "Save assignments",
-                      )}
-                    </details>
-                  )}
-                </section>
-                <section>
-                  <h2>Contact verification</h2>
-                  <p>
-                    {d.channel} · {dt(d.verified)} · Confirms contact possession
-                    only. Legal identity remains unchecked.
-                  </p>
-                  {sales && !d.contract && (
-                    <>
-                      <B
-                        variant="outline"
-                        onClick={() => run({ ...ref, op: "Send code" })}
-                      >
-                        Send simulated registration code
-                      </B>
-                      {form("Verify", <OTP />, ref)}
-                    </>
-                  )}
-                </section>
-                <CalendarCentre
-                  {...{ app, run, open }}
-                  profile={key}
-                  key={key}
-                />
+          </header>
+          <p className="px-5 py-2 !m-0 !text-xs bg-blue-50">
+            V0.2 · Fictional data only. Browser restrictions are simulated and
+            do not constitute production authorisation.
+          </p>
+          <div className="max-w-[1500px] mx-auto p-4 md:p-8 space-y-5">
+            <div className="flex justify-between items-center flex-wrap gap-3">
+              <div>
+                {row && <button onClick={() => open("")}>← {view}</button>}
+                <h1>
+                  {row ? d.name : view === "Overview" ? "Sales overview" : view}
+                </h1>
+                <p>
+                  {row
+                    ? "LTI-" + short(key) + " · " + d.status
+                    : view === "Overview"
+                      ? new Date().toLocaleDateString("en-GB", {
+                          weekday: "long",
+                          day: "numeric",
+                          month: "long",
+                          year: "numeric",
+                        })
+                      : app.settings.company}
+                </p>
               </div>
-              <div className="space-y-5">
-                <Desk
-                  d={d}
-                  sales={sales}
-                  key={key}
-                  send={(body: any) => run({ ...ref, ...body })}
-                />
-                {d.contract && (
-                  <section>
-                    <h2>Payments · {d.payment}</h2>
-                    <b>{money(d.balance)} outstanding</b>
-                    <p>DebiCheck · {d.mandate}</p>
-                    {d.history.map((h: any) => (
-                      <p key={h.reference}>
-                        {dt(h.date)} · {money(h.amount)} · {h.reference}
-                      </p>
-                    ))}
-                    {demo &&
-                      !d.closed &&
-                      !d.correction &&
-                      d.contract.state !== "Draft" &&
-                      me.role !== "compliance" && (
-                        <>
-                          {d.balance > 0 &&
-                            form(
-                              "Payment request",
-                              <Field
-                                type="number"
-                                name="amount"
-                                label="Simulated amount"
-                              />,
-                              ref,
-                              "Create payment link",
-                            )}
-                          <B
-                            disabled={d.mandate === "Approved"}
-                            variant="outline"
-                            onClick={() =>
-                              run({ ...ref, op: "Mandate request" })
-                            }
-                          >
-                            Simulate DebiCheck request
-                          </B>
-                        </>
-                      )}
-                  </section>
-                )}
-                {history(key)}
-              </div>
-            </div>
-          ) : view === "Overview" ? (
-            <>
-              <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-                {Object.keys(tests)
-                  .slice(0, 8)
-                  .map((f, i) => {
-                    const Icon = [
-                      Users,
-                      UserPlus,
-                      ShieldCheck,
-                      CalendarDays,
-                      FileText,
-                      Stamp,
-                      TrendingUp,
-                      Wallet,
-                    ][i];
-                    return (
-                      <button
-                        key={f}
-                        className="metric"
-                        onClick={() => go("Leads", f)}
-                      >
-                        <Icon size={20} />
-                        <ChevronRight className="float-right" size={16} />
-                        <strong>{matches(f).length}</strong>
-                        {f}
-                      </button>
-                    );
-                  })}
-              </div>
-              {sales && (
-                <CalendarCentre
-                  {...{ app, run, open }}
-                  dashboard
-                  visit={() => go("Calendar & Meetings")}
-                />
-              )}
-              <div className="grid xl:grid-cols-[1.6fr_1fr] gap-5">
-                <section>
-                  <h2>Monthly sales</h2>
-                  <p>
-                    Signed value ·{" "}
-                    {Math.round((signed.length * 100) / (leads.length || 1))}%
-                    conversion
-                  </p>
-                  <div className="flex h-52 items-end justify-around border-b mt-6">
-                    {months.map((m) => (
-                      <div
-                        className="text-center text-xs h-full flex flex-col justify-end items-center"
-                        key={m.name}
-                      >
-                        {money(m.total)}
-                        <div
-                          className="w-6 md:w-10 rounded-t-md bg-blue-600 my-2"
-                          style={{
-                            height:
-                              3 +
-                              (145 * m.total) /
-                                Math.max(1, ...months.map((n) => n.total)),
-                          }}
-                        />
-                        {m.name}
-                      </div>
-                    ))}
-                  </div>
-                </section>
-                <section>
-                  <h2>Outstanding actions</h2>
-                  {[
-                    "New leads",
-                    "Consultations",
-                    "Awaiting signature",
-                    "Outstanding payments",
-                  ].map((f) => (
-                    <button
-                      key={f}
-                      className="line w-full"
-                      onClick={() => go("Leads", f)}
-                    >
-                      {f}
-                      <b className="ml-auto">{matches(f).length}</b>
-                      <ChevronRight size={16} />
-                    </button>
-                  ))}
-                </section>
-              </div>
-              {(admin || me.role === "manager") && (
-                <section>
-                  <h2>Representative performance</h2>
-                  {reps.map((r: any) => (
-                    <button
-                      className="line w-full"
-                      key={r.id}
-                      onClick={() => {
-                        go("Leads");
-                        search(r.name.split(" · ")[0]);
-                      }}
-                    >
-                      {r.name}
-                      <b className="ml-auto">
-                        {signed.filter((l: any) => l.owner_id === r.id).length}{" "}
-                        signed /{" "}
-                        {leads.filter((l: any) => l.owner_id === r.id).length}{" "}
-                        leads
-                      </b>
-                    </button>
-                  ))}
-                </section>
-              )}
-              {history()}
-            </>
-          ) : view === "New lead" ? (
-            <section>{customer()}</section>
-          ) : view === "Activity" ? (
-            history()
-          ) : view === "Notifications" ? (
-            <section>
-              {leads
-                .filter((l: any) => l.data.status)
-                .map((l: any) => (
-                  <button
-                    className="line w-full"
-                    key={l.id}
-                    onClick={() => open(l.id)}
-                  >
-                    {l.data.name} ·{" "}
-                    {l.data.closed
-                      ? "Sale closed · Welcome pack delivered"
-                      : l.data.contract?.signed
-                        ? "Onboarding pending"
-                        : l.data.status}
-                  </button>
-                ))}
-              <p>End of notifications</p>
-            </section>
-          ) : view === "Password" ? (
-            <section>
-              {form(
-                "Password",
-                <Field
-                  type="password"
-                  name="password"
-                  label="New password (12+ characters)"
-                />,
-                {},
-                "Update password",
-              )}
-            </section>
-          ) : view === "Settings" ? (
-            <section>
-              {form(
-                "Configure",
-                <Field
-                  name="company"
-                  label="Company name"
-                  value={app.settings.company}
-                />,
-                {},
-                "Save settings",
-              )}
-            </section>
-          ) : view === "Team" || view === "Packages" ? (
-            <section>
-              {admin && !(view === "Team" && demo) && (
-                <B onClick={() => change({})}>
-                  {view === "Team" ? "Invite staff" : "Add package"}
+              {sales && !row && view !== "New lead" && (
+                <B onClick={() => go("New lead")}>
+                  <Plus size={17} />
+                  New lead
                 </B>
               )}
-              {edit &&
-                (view === "Team"
-                  ? form(
-                      "Staff",
-                      <>
-                        {!edit.id && (
-                          <Field name="email" label="Work email" type="email" />
+            </div>
+            {view === "Journey Experience" && !row ? (
+              <Experience {...{ app, run }} />
+            ) : view === "Document Centre" && !row ? (
+              <Documents {...{ app, run, open }} />
+            ) : view === "Calendar & Meetings" && !row ? (
+              <CalendarCentre {...{ app, run, open }} />
+            ) : row ? (
+              <div className="grid xl:grid-cols-2 gap-5 items-start">
+                <div className="space-y-5">
+                  <section>
+                    <h2>Customer details</h2>
+                    <b>
+                      {d.email} · {d.mobile}
+                    </b>
+                    <p>{d.address}</p>
+                    <p>
+                      {owner(row.owner_id)?.name} {owner(row.owner_id)?.team} ·{" "}
+                      {d.source}
+                    </p>
+                    <p>
+                      {
+                        packages.find((x: any) => x.id === d.interest)?.data
+                          .name
+                      }{" "}
+                      · {d.notes}
+                    </p>
+                    <p>
+                      Created {dt(row.created_at)} · Updated{" "}
+                      {dt(row.updated_at)}
+                    </p>
+                    {sales && !d.contract && (
+                      <details>
+                        <summary>Edit customer</summary>
+                        {customer(d)}
+                      </details>
+                    )}
+                    {(admin || me.role === "manager") && (
+                      <details>
+                        <summary>Assignments</summary>
+                        {form(
+                          "Assigned",
+                          <>
+                            <Field
+                              name="owner_id"
+                              label="Representative"
+                              options={reps}
+                              value={row.owner_id}
+                            />
+                            {admin &&
+                              ["finance", "compliance"].map((r) => (
+                                <Field
+                                  key={r}
+                                  name={r + "_id"}
+                                  value={row[r + "_id"]}
+                                  options={staff.filter(
+                                    (s: any) => s.role === r && s.enabled,
+                                  )}
+                                  label={r}
+                                  optional
+                                />
+                              ))}
+                          </>,
+                          ref,
+                          "Save assignments",
                         )}
-                        <Field
-                          name="name"
-                          label="Full name"
-                          value={edit.name}
-                        />
-                        <Field
-                          name="team"
-                          label="Team"
-                          value={edit.team}
-                          optional
-                        />
-                        <Field
-                          name="role"
-                          label="Role"
-                          options={[
-                            "rep",
-                            "manager",
-                            "finance",
-                            "compliance",
-                            ...(root ? ["admin", "superadmin"] : []),
-                          ]}
-                          value={edit.role}
-                        />
-                        <Field
-                          type="checkbox"
-                          label="Enabled"
-                          name="enabled"
-                          value={edit.enabled ?? true}
-                        />
-                      </>,
-                      { id: edit.id },
-                      "Save staff",
-                    )
-                  : form(
-                      "Package",
+                      </details>
+                    )}
+                  </section>
+                  <section>
+                    <h2>Contact verification</h2>
+                    <p>
+                      {d.channel} · {dt(d.verified)} · Confirms contact
+                      possession only. Legal identity remains unchecked.
+                    </p>
+                    {sales && !d.contract && (
                       <>
-                        {[
-                          "name",
-                          "description",
-                          "months",
-                          "price",
-                          "deposit",
-                          "monthly",
-                          "terms",
-                          "benefits",
-                          "conditions",
-                          "active",
-                        ].map((k, i) => (
-                          <Field
-                            key={k}
-                            name={k}
-                            label={k}
-                            type={
-                              i === 9
-                                ? "checkbox"
-                                : i >= 2 && i <= 5
-                                  ? "number"
-                                  : "text"
-                            }
-                            value={edit.data?.[k]}
-                          />
-                        ))}
-                      </>,
-                      { id: edit.id },
-                      "Save package",
-                    ))}
-              {(view === "Team" ? staff : packages).map((x: any) => (
-                <div className="line" key={x.id}>
-                  <div>
-                    {x.data ? (
-                      <>
-                        <b>
-                          {x.data.name} · {money(x.data.price)}
-                        </b>
-                        <p>
-                          {x.data.description} ·{" "}
-                          {x.data.active ? "Active" : "Inactive"}
-                        </p>
-                      </>
-                    ) : (
-                      <>
-                        <b>{x.name}</b>
-                        <p>
-                          {x.role} · {x.team} {x.enabled ? "" : "Disabled"}
-                        </p>
+                        <B
+                          variant="outline"
+                          onClick={() => run({ ...ref, op: "Send code" })}
+                        >
+                          Send simulated registration code
+                        </B>
+                        {form("Verify", <OTP />, ref)}
                       </>
                     )}
-                  </div>
-                  {admin &&
-                    x.id !== me.id &&
-                    (root || !["admin", "superadmin"].includes(x.role)) && (
-                      <B
-                        className="ml-auto"
-                        variant="outline"
+                  </section>
+                  <Documents
+                    {...{ app, run, open }}
+                    profile={row}
+                    key={"docs" + key}
+                  />
+                  <CalendarCentre
+                    {...{ app, run, open }}
+                    profile={key}
+                    key={key}
+                  />
+                </div>
+                <div className="space-y-5">
+                  <Desk
+                    d={d}
+                    sales={sales}
+                    key={key}
+                    send={(body: any) => run({ ...ref, ...body })}
+                  />
+                  {d.contract && (
+                    <section>
+                      <h2>Payments · {d.payment}</h2>
+                      <b>{money(d.balance)} outstanding</b>
+                      <p>DebiCheck · {d.mandate}</p>
+                      {d.history.map((h: any) => (
+                        <p key={h.reference}>
+                          {dt(h.date)} · {money(h.amount)} · {h.reference}
+                        </p>
+                      ))}
+                      {demo &&
+                        !d.closed &&
+                        !d.correction &&
+                        d.contract.state !== "Draft" &&
+                        me.role !== "compliance" && (
+                          <>
+                            {d.balance > 0 &&
+                              form(
+                                "Payment request",
+                                <Field
+                                  type="number"
+                                  name="amount"
+                                  label="Simulated amount"
+                                />,
+                                ref,
+                                "Create payment link",
+                              )}
+                            <B
+                              disabled={d.mandate === "Approved"}
+                              variant="outline"
+                              onClick={() =>
+                                run({ ...ref, op: "Mandate request" })
+                              }
+                            >
+                              Simulate DebiCheck request
+                            </B>
+                          </>
+                        )}
+                    </section>
+                  )}
+                  {history(key)}
+                </div>
+              </div>
+            ) : view === "Overview" ? (
+              <>
+                <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+                  {Object.keys(tests)
+                    .slice(0, 8)
+                    .map((f, i) => {
+                      const Icon = [
+                        Users,
+                        UserPlus,
+                        ShieldCheck,
+                        CalendarDays,
+                        FileText,
+                        Stamp,
+                        TrendingUp,
+                        Wallet,
+                      ][i];
+                      return (
+                        <button
+                          key={f}
+                          className="metric"
+                          onClick={() => go("Leads", f)}
+                        >
+                          <Icon size={20} />
+                          <ChevronRight className="float-right" size={16} />
+                          <strong>{matches(f).length}</strong>
+                          {f}
+                        </button>
+                      );
+                    })}
+                </div>
+                {sales && (
+                  <CalendarCentre
+                    {...{ app, run, open }}
+                    dashboard
+                    visit={() => go("Calendar & Meetings")}
+                  />
+                )}
+                <div className="grid xl:grid-cols-[1.6fr_1fr] gap-5">
+                  <section>
+                    <h2>Monthly sales</h2>
+                    <p>
+                      Signed value ·{" "}
+                      {Math.round((signed.length * 100) / (leads.length || 1))}%
+                      conversion
+                    </p>
+                    <div className="flex h-52 items-end justify-around border-b mt-6">
+                      {months.map((m) => (
+                        <div
+                          className="text-center text-xs h-full flex flex-col justify-end items-center"
+                          key={m.name}
+                        >
+                          {money(m.total)}
+                          <div
+                            className="w-6 md:w-10 rounded-t-md bg-blue-600 my-2"
+                            style={{
+                              height:
+                                3 +
+                                (145 * m.total) /
+                                  Math.max(1, ...months.map((n) => n.total)),
+                            }}
+                          />
+                          {m.name}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                  <section>
+                    <h2>Outstanding actions</h2>
+                    {[
+                      "New leads",
+                      "Consultations",
+                      "Awaiting signature",
+                      "Outstanding payments",
+                    ].map((f) => (
+                      <button
+                        key={f}
+                        className="line w-full"
+                        onClick={() => go("Leads", f)}
+                      >
+                        {f}
+                        <b className="ml-auto">{matches(f).length}</b>
+                        <ChevronRight size={16} />
+                      </button>
+                    ))}
+                  </section>
+                </div>
+                {(admin || me.role === "manager") && (
+                  <section>
+                    <h2>Representative performance</h2>
+                    {reps.map((r: any) => (
+                      <button
+                        className="line w-full"
+                        key={r.id}
                         onClick={() => {
-                          change(null);
-                          setTimeout(() => change(x), 20);
-                          scrollTo(0, 0);
+                          go("Leads");
+                          search(r.name.split(" · ")[0]);
                         }}
                       >
-                        Edit
-                      </B>
-                    )}
-                </div>
-              ))}
-            </section>
-          ) : (
-            <section>
-              <div className="flex gap-3 flex-wrap items-center">
-                <Search size={18} />
-                <input
-                  className="flex-1 min-w-40"
-                  placeholder="Search records"
-                  value={q}
-                  onChange={(e) => search(e.target.value)}
-                />
-                <select
-                  aria-label="Filter"
-                  value={filter}
-                  onChange={(e) => choose(e.target.value)}
-                >
-                  {["All", ...Object.keys(tests)].map((k) => (
-                    <option key={k}>{k}</option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Sort"
-                  value={sort}
-                  onChange={(e) => order(e.target.value)}
-                >
-                  {["Updated", "Created", "name", "status"].map((k) => (
-                    <option key={k}>{k}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="overflow-auto">
-                <table>
-                  <thead>
-                    <tr>
-                      {[
-                        "Customer",
-                        "Representative",
-                        "Status",
-                        "Next meeting",
-                        "Balance",
-                      ].map((h) => (
-                        <th key={h}>{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filtered.map((l: any) => (
-                      <tr key={l.id} onClick={() => open(l.id)}>
-                        <td>
-                          <button onClick={() => open(l.id)}>
-                            {l.data.name}
-                          </button>
-                          <p>{short(l.id)}</p>
-                        </td>
-                        <td>{owner(l.owner_id)?.name || "Assigned"}</td>
-                        <td>
-                          <span className="badge">{l.data.status}</span>
-                        </td>
-                        <td>
-                          {dt(
-                            l.data.consultations.find(
-                              (c: any) =>
-                                c.outcome === "Scheduled" &&
-                                Date.parse(c.when) > Date.now(),
-                            )?.when,
-                          )}
-                        </td>
-                        <td>{l.data.contract ? money(l.data.balance) : "—"}</td>
-                      </tr>
+                        {r.name}
+                        <b className="ml-auto">
+                          {
+                            signed.filter((l: any) => l.owner_id === r.id)
+                              .length
+                          }{" "}
+                          signed /{" "}
+                          {leads.filter((l: any) => l.owner_id === r.id).length}{" "}
+                          leads
+                        </b>
+                      </button>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-              <p>{filtered.length} records</p>
-            </section>
-          )}
-        </div>
-      </main>
-    </div>
+                  </section>
+                )}
+                {history()}
+              </>
+            ) : view === "New lead" ? (
+              <section>{customer()}</section>
+            ) : view === "Activity" ? (
+              history()
+            ) : view === "Notifications" ? (
+              <section>
+                {leads.flatMap((r: any) =>
+                  (r.data.documents || []).map((q: any) => (
+                    <button
+                      key={q.key}
+                      className="line w-full"
+                      onClick={() => open(r.id, true)}
+                    >
+                      {r.data.name} · {status(q)} · {q.events[0].event}
+                      {blocked(q) ? " · Mandatory documents outstanding" : ""}
+                      {!q.revoked &&
+                      status(q) !== "Approved" &&
+                      Date.parse(q.expires) > Date.now() &&
+                      Date.parse(q.expires) - Date.now() < 172800000
+                        ? " · Request approaching expiry"
+                        : ""}
+                    </button>
+                  )),
+                )}
+                {leads
+                  .filter((l: any) => l.data.status)
+                  .map((l: any) => (
+                    <button
+                      className="line w-full"
+                      key={l.id}
+                      onClick={() => open(l.id)}
+                    >
+                      {l.data.name} ·{" "}
+                      {l.data.closed
+                        ? "Sale closed · Welcome pack delivered"
+                        : l.data.contract?.signed
+                          ? "Onboarding pending"
+                          : l.data.status}
+                    </button>
+                  ))}
+                <p>End of notifications</p>
+              </section>
+            ) : view === "Password" ? (
+              <section>
+                {form(
+                  "Password",
+                  <Field
+                    type="password"
+                    name="password"
+                    label="New password (12+ characters)"
+                  />,
+                  {},
+                  "Update password",
+                )}
+              </section>
+            ) : view === "Settings" ? (
+              <section>
+                <B onClick={() => go("Journey Experience")}>
+                  Journey Experience & document permissions
+                </B>
+                {root &&
+                  form(
+                    "Configure",
+                    <Field
+                      name="company"
+                      label="Company name"
+                      value={app.settings.company}
+                    />,
+                    {},
+                    "Save settings",
+                  )}
+              </section>
+            ) : view === "Team" || view === "Packages" ? (
+              <section>
+                {admin && !(view === "Team" && demo) && (
+                  <B onClick={() => change({})}>
+                    {view === "Team" ? "Invite staff" : "Add package"}
+                  </B>
+                )}
+                {edit &&
+                  (view === "Team"
+                    ? form(
+                        "Staff",
+                        <>
+                          {!edit.id && (
+                            <Field
+                              name="email"
+                              label="Work email"
+                              type="email"
+                            />
+                          )}
+                          <Field
+                            name="name"
+                            label="Full name"
+                            value={edit.name}
+                          />
+                          <Field
+                            name="team"
+                            label="Team"
+                            value={edit.team}
+                            optional
+                          />
+                          <Field
+                            name="role"
+                            label="Role"
+                            options={[
+                              "rep",
+                              "manager",
+                              "finance",
+                              "compliance",
+                              ...(root ? ["admin", "superadmin"] : []),
+                            ]}
+                            value={edit.role}
+                          />
+                          <Field
+                            type="checkbox"
+                            label="Enabled"
+                            name="enabled"
+                            value={edit.enabled ?? true}
+                          />
+                        </>,
+                        { id: edit.id },
+                        "Save staff",
+                      )
+                    : form(
+                        "Package",
+                        <>
+                          {[
+                            "name",
+                            "description",
+                            "months",
+                            "price",
+                            "deposit",
+                            "monthly",
+                            "terms",
+                            "benefits",
+                            "conditions",
+                            "active",
+                          ].map((k, i) => (
+                            <Field
+                              key={k}
+                              name={k}
+                              label={k}
+                              type={
+                                i === 9
+                                  ? "checkbox"
+                                  : i >= 2 && i <= 5
+                                    ? "number"
+                                    : "text"
+                              }
+                              value={edit.data?.[k]}
+                            />
+                          ))}
+                        </>,
+                        { id: edit.id },
+                        "Save package",
+                      ))}
+                {(view === "Team" ? staff : packages).map((x: any) => (
+                  <div className="line" key={x.id}>
+                    <div>
+                      {x.data ? (
+                        <>
+                          <b>
+                            {x.data.name} · {money(x.data.price)}
+                          </b>
+                          <p>
+                            {x.data.description} ·{" "}
+                            {x.data.active ? "Active" : "Inactive"}
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <b>{x.name}</b>
+                          <p>
+                            {x.role} · {x.team} {x.enabled ? "" : "Disabled"}
+                          </p>
+                        </>
+                      )}
+                    </div>
+                    {admin &&
+                      x.id !== me.id &&
+                      (root || !["admin", "superadmin"].includes(x.role)) && (
+                        <B
+                          className="ml-auto"
+                          variant="outline"
+                          onClick={() => {
+                            change(null);
+                            setTimeout(() => change(x), 20);
+                            scrollTo(0, 0);
+                          }}
+                        >
+                          Edit
+                        </B>
+                      )}
+                  </div>
+                ))}
+              </section>
+            ) : (
+              <section>
+                <div className="flex gap-3 flex-wrap items-center">
+                  <Search size={18} />
+                  <input
+                    className="flex-1 min-w-40"
+                    placeholder="Search records"
+                    value={q}
+                    onChange={(e) => search(e.target.value)}
+                  />
+                  <select
+                    aria-label="Filter"
+                    value={filter}
+                    onChange={(e) => choose(e.target.value)}
+                  >
+                    {["All", ...Object.keys(tests)].map((k) => (
+                      <option key={k}>{k}</option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Sort"
+                    value={sort}
+                    onChange={(e) => order(e.target.value)}
+                  >
+                    {["Updated", "Created", "name", "status"].map((k) => (
+                      <option key={k}>{k}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="overflow-auto">
+                  <table>
+                    <thead>
+                      <tr>
+                        {[
+                          "Customer",
+                          "Representative",
+                          "Status",
+                          "Next meeting",
+                          "Balance",
+                        ].map((h) => (
+                          <th key={h}>{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filtered.map((l: any) => (
+                        <tr key={l.id} onClick={() => open(l.id)}>
+                          <td>
+                            <button onClick={() => open(l.id)}>
+                              {l.data.name}
+                            </button>
+                            <p>{short(l.id)}</p>
+                          </td>
+                          <td>{owner(l.owner_id)?.name || "Assigned"}</td>
+                          <td>
+                            <span className="badge">{l.data.status}</span>
+                          </td>
+                          <td>
+                            {dt(
+                              l.data.consultations.find(
+                                (c: any) =>
+                                  c.outcome === "Scheduled" &&
+                                  Date.parse(c.when) > Date.now(),
+                              )?.when,
+                            )}
+                          </td>
+                          <td>
+                            {l.data.contract ? money(l.data.balance) : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p>{filtered.length} records</p>
+              </section>
+            )}
+          </div>
+        </main>
+      </div>
+    </Copy.Provider>
   );
 }

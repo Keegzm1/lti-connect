@@ -9,6 +9,7 @@ await db.exec(readFileSync("schema.sql", "utf8"));
 await db.exec(readFileSync("preview-access.sql", "utf8"));
 await db.exec(readFileSync("upgrade-v02.sql", "utf8"));
 await db.exec(readFileSync("calendar.sql", "utf8"));
+await db.exec(readFileSync("collect.sql", "utf8"));
 const ids = Array.from({ length: 7 }, () => crypto.randomUUID());
 for (const [i, id] of ids.entries()) {
   await db.query("insert into auth.users values($1)", [id]);
@@ -50,6 +51,7 @@ for (const [i, id] of ids.entries()) {
   );
   await assert.rejects(db.query("select secrets from leads"));
   await assert.rejects(db.query("select preview_request('Read',null,'{}')"));
+  await assert.rejects(db.query("select collect_request('Copy',null,'{}')"));
   await assert.rejects(write(3, "Assigned", updated));
 }
 console.log("Scope, secrets, ownership and concurrency checks passed");

@@ -1,4 +1,5 @@
 "use client";
+import { useLine } from "./journey";
 import { Brand } from "./brand";
 import { useState } from "react";
 import { Button as B } from "./ui/button";
@@ -12,6 +13,7 @@ import {
   remaining,
 } from "../app/journey";
 export function Desk({ d, sales, send }: any) {
+  const phrase = useLine();
   const [method, setMethod] = useState("Card link"),
     [selected, pick] = useState<string[]>(d.pack || mandatory),
     [preview, show] = useState(false),
@@ -232,7 +234,23 @@ export function Desk({ d, sales, send }: any) {
               <Brand />
               <h3>{type}</h3>
               <p>Hello {d.name},</p>
-              <p>{communications[type]}</p>
+              <p>
+                {phrase(
+                  type.includes("Meeting")
+                    ? "invitation"
+                    : type.includes("OTP")
+                      ? "verify"
+                      : type.includes("Payment")
+                        ? "payment"
+                        : type.includes("pack")
+                          ? "pack"
+                          : type.includes("Signature")
+                            ? "submit"
+                            : "membership",
+                  type.includes("confirmation"),
+                )}{" "}
+                {communications[type]}
+              </p>
               <p>
                 {type.includes("OTP") ? "••••••" : c?.package.name} ·
                 Demonstration

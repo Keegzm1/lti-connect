@@ -3,50 +3,14 @@ import { initials } from "../app/brand";
 import { useRef, useState, useId } from "react";
 import { Check, Plane } from "lucide-react";
 import { Button } from "./ui/button";
-export const messages = {
-  welcome: [
-    "Let's begin your journey towards something extraordinary.",
-    "Preparing your secure customer portal…",
-  ],
-  profile: [
-    "Every great journey begins with a first step.",
-    "Preparing your customer profile…",
-  ],
-  verify: [
-    "Your next adventure is getting closer.",
-    "Securely verifying your details…",
-  ],
-  meeting: [
-    "Discover a world of possibilities.",
-    "Preparing your virtual meeting…",
-  ],
-  membership: [
-    "A world of experiences awaits you.",
-    "Preparing your membership information…",
-  ],
-  contract: [
-    "Your journey is one step closer.",
-    "Opening your secure membership agreement…",
-  ],
-  submit: [
-    "You're moments away from something great.",
-    "Securely finalising your membership agreement…",
-  ],
-  payment: ["Your next adventure awaits.", "Preparing your secure payment…"],
-  confirm: [
-    "Taking another step towards unforgettable experiences.",
-    "Confirming your payment…",
-  ],
-  pack: [
-    "Getting everything ready for your journey.",
-    "Preparing your welcome pack…",
-  ],
-  complete: [
-    "Your journey starts here.",
-    "Your membership onboarding is complete.",
-  ],
-};
-export type Stage = keyof typeof messages;
+import { createContext, useContext } from "react";
+import { type Stage, line, phrases as messages } from "../app/experience";
+export type { Stage };
+export const Copy = createContext<any>({});
+export function useLine() {
+  const copy = useContext(Copy);
+  return (s: Stage, done = false) => line(copy, s, done);
+}
 export function JourneyLoader({
   stage,
   compact = false,
@@ -102,8 +66,8 @@ export function JourneyLoader({
           </g>
         ))}
       </svg>
-      <h2>{messages[stage][0]}</h2>
-      <span>{error || messages[stage][1]}</span>
+      <h2>{useLine()(stage, success)}</h2>
+      <span>{error || (success ? "Complete" : messages[stage][1])}</span>
       {success && <Check className="tick" />}
       {error && retry && <Button onClick={retry}>Try again</Button>}
     </div>

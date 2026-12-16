@@ -40,3 +40,8 @@ Preview release for Leisure Travel International. Built on demo/lti-connect with
 - Appointment conflicts are checked in the editor and again in PostgreSQL across leads. The demonstration intentionally includes an overlapping pair, historical outcomes, transfers and reschedules. Meeting invitations have separate tokens and invalidate on changes of time, host or active status.
 - Outlook, Microsoft 365, Google Calendar, Teams, Meet and Zoom are not connected. The platform field and optional external event reference are reserved for future connectors. No paid calendar libraries or message providers were added.
 - Local checks cover fixture idempotency, role visibility, host-only projections, transfer permissions, consent, back-to-back bookings and conflict rejection.
+
+## Secure Collect and Journey Engine
+- Added Document Centre, lead checklists, simulated OTP and file submissions, assigned reviews, replacement history, alerts and mandatory approval checks.
+- Added Settings → Journey Experience with editable stage messages, animated previews, defaults and document permissions. Booking wording remains separate.
+- No changes to login credentials, external services or payment clearance.

@@ -1,3 +1,4 @@
+import { collect, configure } from "../collect.ts";
 import { editMeeting, normalizeMeeting } from "../meetings.ts";
 import { brandPaths } from "../brand.ts";
 import {
@@ -229,11 +230,22 @@ async function workerRequest(
     workerSession = undefined;
     throw error;
   });
-  return client((await workerSession).token).rpc("preview_request", {
-    operation,
-    actor,
-    payload,
-  });
+  return client((await workerSession).token).rpc(
+    [
+      "Copy",
+      "Experience",
+      "Document request",
+      "Document portal",
+      "Document review",
+    ].includes(operation)
+      ? "collect_request"
+      : "preview_request",
+    {
+      operation,
+      actor,
+      payload,
+    },
+  );
 }
 export async function POST(req: Request) {
   try {
@@ -302,6 +314,39 @@ export async function POST(req: Request) {
         ...details,
       };
       return ticket;
+    }
+    if (op === "copy") {
+      const { data } = preview
+        ? await workerRequest("Copy", null, {})
+        : { data: {} };
+      return json(data || {});
+    }
+    async function documents(row: any, me: any, policy: any, sales: boolean) {
+      const result = collect({
+        row,
+        b,
+        me,
+        policy,
+        sales,
+        ok,
+        digest,
+        now,
+        date,
+        origin,
+      });
+      closeSale(row.data);
+      const operation = !me
+        ? "Document portal"
+        : ["create", "send", "revoke"].includes(b.action)
+          ? "Document request"
+          : "Document review";
+      const { error } = await workerRequest(operation, actor, row);
+      ok(!error, "Record changed. Refresh and retry.");
+      return json(result);
+    }
+    if (op === "collectPortal") {
+      ok(preview && typeof b.secret === "string" && b.secret.length === 64);
+      return documents(await getLead(), null, {}, false);
     }
     if (b.ticket) {
       const kind = b.kind;
@@ -645,6 +690,17 @@ export async function POST(req: Request) {
         demo,
       });
     }
+    if (op === "experience") {
+      ok(preview && admin && settings);
+      const previous = settings.experience,
+        next = configure(b, previous, ok);
+      const { error } = await workerRequest("Experience", actor, {
+        previous,
+        next,
+      });
+      ok(!error, "Refresh settings and retry");
+      return json({});
+    }
     if (op === "Configure") {
       ok(role === "superadmin" && clean(b.company));
       await save(op, { id: 1, company: clean(b.company) });
@@ -717,6 +773,10 @@ export async function POST(req: Request) {
       row.revision === b.revision && visible.data!.revision === row.revision,
       "Refresh this record",
     );
+    if (op === "collect") {
+      ok(preview && settings);
+      return documents(row, me, settings.experience, sales);
+    }
     if (["pdf", "packPdf", "certificate"].includes(op)) {
       const c = b.archive !== undefined ? d.archives?.[b.archive] : d.contract;
       ok(c);

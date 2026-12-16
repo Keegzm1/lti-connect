@@ -840,3 +840,108 @@ main button:not(header button) {
     width: 100%;
   }
 }
+.collect {
+  overflow-wrap: anywhere;
+  color: #102d53;
+  min-width: 0;
+}
+.customerDocs {
+  max-width: 700px;
+  margin: 5vh auto;
+  padding: 14px;
+}
+.collect h1,
+.collect h3 {
+  font-weight: 700;
+  margin: 12px 0;
+  font-size: 1.2rem;
+}
+.collect h1 {
+  font-size: 1.65rem;
+}
+.collect article,
+.collect form,
+.collect .sample {
+  border: 1px solid #cbddee;
+  border-radius: 16px;
+  padding: 18px;
+  margin: 16px 0;
+  background: white;
+}
+.collect .sample {
+  background: #eff7ff;
+  border-left: 5px solid #1575c3;
+}
+.collect button {
+  background: #123968;
+  color: white;
+  border-radius: 9px;
+  padding: 9px 13px;
+  font-weight: 600;
+  margin: 6px 6px 6px 0;
+  font-size: 14px;
+}
+.collect button:hover {
+  background: #096aba;
+}
+.collect label,
+.collect progress {
+  display: block;
+  margin: 10px 0;
+}
+.collect progress {
+  accent-color: #086bc7;
+  width: 100%;
+}
+.collect input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  vertical-align: middle;
+}
+.collect small,
+.collect a,
+.collect summary {
+  font-weight: 700;
+  color: #0866ad;
+  cursor: pointer;
+}
+.collect a {
+  text-decoration: underline;
+}
+.collect img,
+.collect iframe {
+  max-width: 100%;
+  height: 270px;
+  object-fit: contain;
+}
+.docrow,
+.docstats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin: 12px 0;
+}
+.docrow > * {
+  flex: 1 1 135px;
+  min-width: 0;
+}
+.docstats div {
+  background: #eff6ff;
+  flex: 1 0 125px;
+  padding: 14px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.docstats strong {
+  display: block;
+  font-size: 22px;
+}
+.docitem {
+  border-top: 1px solid #d9e6f3;
+  margin-top: 10px;
+  padding-top: 10px;
+}
+.collect [role="alert"] {
+  color: #a32832;
+}

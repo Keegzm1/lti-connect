@@ -1,3 +1,4 @@
+import { blocked } from "./experience.ts";
 export function mark(c: any) {
   if (c.signed) return "ORIGINAL";
   return (
@@ -56,6 +57,7 @@ export function packChoices(d: any) {
 }
 export function remaining(d: any) {
   return [
+    ...(d.documents?.some(blocked) ? ["Approve required documents"] : []),
     ...(!d.contract?.signed ? ["Sign agreement"] : []),
     ...(d.balance > 0 ? ["Settle balance"] : []),
     ...((d.contract?.methodOfPayment === "DebiCheck" ||

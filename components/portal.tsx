@@ -8,7 +8,7 @@ import {
   FileText,
   Compass,
 } from "lucide-react";
-import { JourneyLoader, OTP, Signature, type Stage } from "./journey";
+import { useLine, JourneyLoader, OTP, Signature, type Stage } from "./journey";
 import { Button as B } from "./ui/button";
 import { mark, recording } from "../app/journey";
 const currency = (v: number) => "R " + v.toLocaleString("en-ZA");
@@ -126,6 +126,7 @@ export function Portal({ access, request }: any) {
                     : data.locked
                       ? "Verify your details"
                       : "Your journey";
+  const phrase = useLine();
   async function act(s: Stage, op: string, extra: any = {}, to?: string) {
     if (active.current) return;
     retry.current = () => act(s, op, extra, to);
@@ -133,14 +134,7 @@ export function Portal({ access, request }: any) {
     report("");
     loading(s);
     try {
-      const [r] = await Promise.all([
-        op
-          ? request({ ...auth.current, ...extra, op }, "")
-          : Promise.resolve({}),
-        new Promise((resolve) =>
-          setTimeout(resolve, op === "accept" ? 1450 : 680),
-        ),
-      ]);
+      const r = op ? await request({ ...auth.current, ...extra, op }, "") : {};
       if (r.proof) {
         auth.current = { ...auth.current, proof: r.proof };
         code("");
@@ -156,17 +150,15 @@ export function Portal({ access, request }: any) {
           "/#receipt/" + access.id + "/" + r.receipt,
         );
       }
-      if (r.done || r.proof) {
-        success(true);
-        await new Promise((r) => setTimeout(r, 350));
-      }
       if (to) {
         go(to);
         window.scrollTo(0, 0);
       }
-      if (r.closed && r.done) {
+      if (r.closed && r.done && op === "accept") {
+        success(true);
         loading("complete");
-        await new Promise((resolve) => setTimeout(resolve, 1000));
+        if (data.demo)
+          await new Promise((resolve) => setTimeout(resolve, 1000));
       }
     } catch (e: any) {
       report(e.message);
@@ -232,8 +224,16 @@ export function Portal({ access, request }: any) {
           <h1>{title}</h1>
           <p>
             {screen === "thanks"
-              ? "Your journey towards something extraordinary starts here."
-              : "Private customer space · Demonstration only"}
+              ? phrase("submit", true)
+              : kind === "pack" && data.pack
+                ? phrase("pack", true)
+                : data.closed
+                  ? phrase("complete", true)
+                  : data.done && pay
+                    ? phrase("confirm", true)
+                    : kind === "pack" && !error && !stage
+                      ? phrase("pack", true)
+                      : "Private customer space · Demonstration only"}
           </p>
         </div>
         <svg viewBox="0 0 660 240" aria-hidden="true">
