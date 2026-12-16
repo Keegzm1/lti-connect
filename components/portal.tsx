@@ -1,8 +1,8 @@
 "use client";
+import { Brand } from "./brand";
 import { useEffect, useRef, useState } from "react";
 import {
   ShieldCheck,
-  Plane,
   Check,
   ArrowRight,
   FileText,
@@ -20,6 +20,7 @@ const when = (v: string) =>
 export function Agreement({ c }: any) {
   return (
     <article className="document">
+      <Brand />
       <div aria-hidden className="stamp">
         {mark(c)}
       </div>
@@ -159,9 +160,17 @@ export function Portal({ access, request }: any) {
         success(true);
         await new Promise((r) => setTimeout(r, 350));
       }
-      if (to) go(to);
+      if (to) {
+        go(to);
+        window.scrollTo(0, 0);
+      }
+      if (r.closed && r.done) {
+        loading("complete");
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
     } catch (e: any) {
       report(e.message);
+      window.scrollTo(0, 0);
     } finally {
       success(false);
       active.current = false;
@@ -206,7 +215,7 @@ export function Portal({ access, request }: any) {
       <div className="sky">
         <nav>
           <strong>
-            <Plane size={23} /> LTI Connect <small>V0.2</small>
+            <Brand />
           </strong>
           <span>
             <ShieldCheck size={17} /> Secure demo

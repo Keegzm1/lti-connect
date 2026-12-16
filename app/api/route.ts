@@ -1,3 +1,4 @@
+import { brandPaths } from "../brand.ts";
 import {
   mark,
   packChoices,
@@ -161,6 +162,14 @@ async function pdf(
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   doc.setTitle("LTI Connect - " + watermark);
   for (const sheet of doc.getPages()) {
+    brandPaths.forEach((path, index) =>
+      sheet.drawSvgPath(path, {
+        x: 444,
+        y: 840,
+        scale: 0.42,
+        color: index ? rgb(0.05, 0.38, 0.65) : rgb(0.08, 0.16, 0.36),
+      }),
+    );
     sheet.drawText(watermark, {
       x: 100,
       y: 285,
@@ -369,6 +378,8 @@ export async function POST(req: Request) {
           ok(clean(b.reason), "Explain what needs correcting.");
           d.correction = { reason: clean(b.reason), date };
           d.status = "Correction requested";
+          delete s.v2_pay;
+          delete s.v2_mandate;
           delete s[key];
           await save("Correction requested", row);
           return json({ corrected: true });
@@ -481,7 +492,7 @@ export async function POST(req: Request) {
           "Clear and redraw your signature.",
         );
         d.archives ??= [];
-        d.archives.push({ ...d.contract, state: "Prepared" });
+        d.archives.push({ ...d.contract });
         Object.assign(d.contract, {
           signature,
           initials: clean(b.initials),
@@ -617,17 +628,8 @@ export async function POST(req: Request) {
         role === "superadmin" ||
           ["rep", "manager", "finance", "compliance"].includes(b.role),
       );
-      let key = id;
-      if (!key) {
-        fail("Invitations are disabled in the demonstration");
-        ok(!clean(b.email).toLowerCase().endsWith("@lti-demo.example"));
-        const { data, error } = await service.auth.admin.inviteUserByEmail(
-          clean(b.email),
-          { redirectTo: env.APP_URL },
-        );
-        ok(!error && data.user, "Invitation failed");
-        key = data.user!.id;
-      }
+      const key = id;
+      ok(key, "Invitations are disabled in the demonstration");
       await save(op, {
         id: key,
         ...fields(b, "name team role"),
@@ -794,13 +796,35 @@ export async function POST(req: Request) {
       message = origin + "/#meeting/" + id + "/" + ticket;
       log(d, op, b.when);
     } else if (["Cancel", "Replace"].includes(op)) {
+      ok(sales && d.contract && !d.contract.signed);
+      if (
+        op === "Replace" &&
+        d.correction &&
+        (d.history.length || d.mandate === "Approved")
+      ) {
+        const address = clean(b.address);
+        ok(address, "Supply the corrected residential address.");
+        d.archives ??= [];
+        d.archives.push({ ...d.contract, state: "Replaced" });
+        d.address = address;
+        d.contract = {
+          ...d.contract,
+          address,
+          issued: date,
+          version: d.archives.length + 1,
+          state: "Prepared",
+        };
+        d.status = "Prepared";
+        delete d.correction;
+        delete s.v2_sign;
+        await save(op, row);
+        return json({
+          message: "Corrected copy prepared. Payment terms preserved.",
+        });
+      }
       ok(
-        sales &&
-          d.contract &&
-          !d.contract.signed &&
-          !d.history.length &&
-          d.mandate !== "Approved",
-        "Only unpaid, unsigned agreements may be withdrawn.",
+        !d.history.length && d.mandate !== "Approved",
+        "Only unpaid agreements may be withdrawn.",
       );
       d.archives ??= [];
       d.archives.push({
@@ -834,6 +858,7 @@ export async function POST(req: Request) {
             (Array.isArray(b.items) && b.items.includes(x)),
         );
         d.generated = date;
+        await pdf(d.contract, { d, items: d.pack });
       } else {
         ok(d.pack, "Generate your pack first");
         const ticket = issueLink(s, "pack", { items: d.pack });
@@ -859,6 +884,8 @@ export async function POST(req: Request) {
             ? "mandate"
             : "sign";
       if (kind === "sign") {
+        if (d.contract && op === "Draft")
+          fail("Replace the unsigned agreement before creating a draft.");
         ok(sales && d.verified && !d.contract?.signed && !d.correction);
         if (!d.contract) {
           ok(

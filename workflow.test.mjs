@@ -168,3 +168,32 @@ assert.equal(
 console.log(
   "Document states, OTP expiry and proofs, consent, signing, payments, mandates, delivery and closure passed",
 );
+const before = JSON.stringify(lead.data.contract);
+assert.ok((await call("Edited", { name: "Changed" })).error);
+assert.equal(JSON.stringify(lead.data.contract), before);
+lead = {
+  id,
+  revision: 0,
+  secrets: {},
+  data: {
+    name: "Test Customer",
+    verified: new Date().toISOString(),
+    interest: crypto.randomUUID(),
+    history: [],
+    consultations: [],
+  },
+};
+const correct = { kind: "sign", ticket: await ticket("Issue") };
+const challenge = await success("accessCode", correct);
+const unlocked = await success("unlock", { ...correct, code: challenge.code });
+await success("correction", {
+  ...correct,
+  proof: unlocked.proof,
+  reason: "Address",
+});
+assert.ok((await call("view", correct)).error);
+await success("Replace");
+assert.equal(await call("pdf", { archive: 0 }), "LTI Connect - SUPERSEDED");
+console.log(
+  "Correction requests revoke signing access and preserve the superseded version",
+);

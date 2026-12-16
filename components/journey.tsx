@@ -1,4 +1,5 @@
 "use client";
+import { initials } from "../app/brand";
 import { useRef, useState, useId } from "react";
 import { Check, Plane } from "lucide-react";
 import { Button } from "./ui/button";
@@ -69,7 +70,7 @@ export function JourneyLoader({
         "journeyLoader " + (compact ? "small " : "") + (light ? "light " : "")
       }
     >
-      <svg aria-label="LTI" viewBox="0 0 308 126">
+      <svg aria-label="LTI" viewBox="0 0 264 126">
         <defs>
           <linearGradient id={name}>
             <stop stopColor="#2296ff" />
@@ -77,16 +78,15 @@ export function JourneyLoader({
             <stop offset="1" stopColor="#64d5ff" />
           </linearGradient>
         </defs>
-        {[
-          "M12 12H42V88H101V114H12Z",
-          "M88 12H204V39H161V114H131V39H88Z",
-          "M226 12H295V36H276V90H295V114H226V90H245V36H226Z",
-        ].map((d, i) => (
-          <g key={i}>
+        {initials.map((d, i) => (
+          <g
+            key={i}
+            transform={"translate(" + [38, 109, 202][i] + " 4) scale(4)"}
+          >
             <path
               d={d}
               fill="currentColor"
-              fillOpacity=".085"
+              fillOpacity=".2"
               stroke="currentColor"
               strokeOpacity=".3"
             />
@@ -95,7 +95,7 @@ export function JourneyLoader({
               className="trail"
               pathLength="100"
               stroke={"url(#" + name + ")"}
-              strokeWidth="3"
+              strokeWidth=".8"
               fill="none"
               style={{ animationDelay: -i * 0.48 + "s" }}
             />

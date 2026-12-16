@@ -1,4 +1,5 @@
 "use client";
+import { Brand } from "./brand";
 import { useState } from "react";
 import { Button as B } from "./ui/button";
 import { Agreement } from "./portal";
@@ -38,6 +39,30 @@ export function Desk({ d, sales, send }: any) {
         )}
         {c ? (
           <>
+            {sales &&
+              d.correction &&
+              !c.signed &&
+              (d.history.length > 0 || d.mandate === "Approved") && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    send({
+                      op: "Replace",
+                      address: new FormData(e.currentTarget).get("address"),
+                    });
+                  }}
+                >
+                  <p>
+                    Payment activity is recorded. Only an address correction can
+                    be reissued here. Escalate other changes for review.
+                  </p>
+                  <label>
+                    Corrected address
+                    <input name="address" required defaultValue={c.address} />
+                  </label>
+                  <B>Prepare corrected copy</B>
+                </form>
+              )}
             <Agreement c={c} />
             <div className="actions">
               {action("Download PDF", "pdf")}
@@ -204,7 +229,7 @@ export function Desk({ d, sales, send }: any) {
               </select>
             </label>
             <article className="letter">
-              <b>✈ LTI Connect</b>
+              <Brand />
               <h3>{type}</h3>
               <p>Hello {d.name},</p>
               <p>{communications[type]}</p>

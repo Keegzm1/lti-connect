@@ -1,11 +1,11 @@
 "use client";
+import { Brand } from "../components/brand";
 import { Desk } from "../components/desk";
 import { Portal } from "../components/portal";
 import { OTP, JourneyLoader, type Stage } from "../components/journey";
 import { recording } from "./journey";
 import { useState, useEffect, useRef } from "react";
 import {
-  Plane,
   Menu,
   LayoutDashboard,
   Users,
@@ -38,14 +38,9 @@ const dt = (v: string) =>
     : "—";
 const short = (v: string) => v.slice(0, 8).toUpperCase();
 const logo = (
-  <div className="flex items-center gap-3">
-    <span className="bg-blue-600 rounded-xl p-2">
-      <Plane size={25} />
-    </span>
-    <strong className="text-xl text-white">
-      LTI <span className="font-normal">Connect</span>{" "}
-      <small className="text-xs">V0.2</small>
-    </strong>
+  <div className="identity">
+    <Brand />
+    <strong>LTI Connect · V0.2</strong>
   </div>
 );
 function Field({
@@ -157,16 +152,17 @@ export default function Home() {
           new Promise((r) => setTimeout(r, stage ? 680 : 0)),
         ]);
         if (["pdf", "certificate", "packPdf"].includes(body.op)) return;
-        if (body.ticket) {
-          portal({ ...body, ...r, signature: undefined });
-          return;
-        }
+
         say(r.message || "Saved");
         change(null);
         if (body.op === "Created") show("Leads");
       }
       set(await request({ op: "load" }, t));
     } catch (e: any) {
+      if (["Verify", "Resend", "Issue"].includes(body.op))
+        try {
+          set(await request({ op: "load" }, t));
+        } catch {}
       say(e.message);
       if (
         e.message === "Sign in again" ||
@@ -298,9 +294,10 @@ export default function Home() {
     "Pending contracts": (d) => d.verified && !d.contract,
     "Awaiting signature": (d) => d.status === "Awaiting signature",
     "Signed contracts": (d) => !!d.contract?.signed,
-    "Outstanding payments": (d) => d.balance > 0 && d.contract?.signed,
+    "Outstanding payments": (d) =>
+      d.balance > 0 && d.contract?.state !== "Draft",
     Contracts: (d) => !!d.contract,
-    Payments: (d) => !!d.contract?.signed,
+    Payments: (d) => !!d.contract && d.contract.state !== "Draft",
   };
   const matches = (f: string) =>
     leads.filter(({ data }: any) => !tests[f] || tests[f](data));
