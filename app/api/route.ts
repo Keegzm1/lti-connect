@@ -670,7 +670,9 @@ export async function POST(req: Request) {
             "id,owner_id,finance_id,compliance_id,data,created_at,updated_at,revision",
           )
           .order("updated_at", { ascending: false }),
-        db.from("events").select().order("id", { ascending: false }),
+        admin || role === "compliance"
+          ? db.from("events").select().order("id", { ascending: false })
+          : Promise.resolve({ data: [], error: null }),
       ]);
       ok(
         results.every((r) => !r.error),
@@ -692,6 +694,19 @@ export async function POST(req: Request) {
     }
     if (op === "experience") {
       ok(preview && admin && settings);
+      if (b.staffAction === "reset") {
+        const person = await db
+          .from("staff")
+          .select("name,role")
+          .eq("id", b.staffId)
+          .single();
+        ok(
+          person.data &&
+            (role === "superadmin" ||
+              !["admin", "superadmin"].includes(person.data.role)),
+        );
+        b.display = person.data.name;
+      }
       const previous = settings.experience,
         next = configure(b, previous, ok);
       const { error } = await workerRequest("Experience", actor, {
@@ -741,7 +756,7 @@ export async function POST(req: Request) {
     }
     const profile = fields(
       b,
-      "name email mobile address source interest notes channel",
+      "name email mobile address source interest notes channel alternative suburb postalCode identity passport lastContact",
     );
     if (op === "Created" || op === "Edited")
       ok(
@@ -752,6 +767,24 @@ export async function POST(req: Request) {
           ["Email", "SMS"].includes(profile.channel),
         "Check email and international mobile number",
       );
+    if (["Created", "Edited"].includes(op)) {
+      ok(
+        (!profile.identity || /^ID-[a-z0-9-]+$/i.test(profile.identity)) &&
+          (!profile.passport || /^PP-[a-z0-9-]+$/i.test(profile.passport)),
+        "Use fictional identifiers starting ID- or PP-",
+      );
+      const existing = await db.from("leads").select("id,data");
+      ok(
+        !existing.error &&
+          !existing.data?.some(
+            (l: any) =>
+              (op === "Created" || l.id !== id) &&
+              (l.data.email?.toLowerCase() === profile.email.toLowerCase() ||
+                l.data.mobile === profile.mobile),
+          ),
+        "This email or mobile already belongs to a lead, or the duplicate check failed.",
+      );
+    }
     if (op === "Created") {
       await save(op, {
         id: crypto.randomUUID(),

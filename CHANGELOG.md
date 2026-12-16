@@ -45,3 +45,9 @@ Preview release for Leisure Travel International. Built on demo/lti-connect with
 - Added Document Centre, lead checklists, simulated OTP and file submissions, assigned reviews, replacement history, alerts and mandatory approval checks.
 - Added Settings → Journey Experience with editable stage messages, animated previews, defaults and document permissions. Booking wording remains separate.
 - No changes to login credentials, external services or payment clearance.
+
+## Superadmin review
+- Consolidated navigation and the New Lead action. Moved team management, Journey Experience and restricted audit history into Settings.
+- Added pipeline and overdue alerts, configurable monthly sales targets, business reports, group drill-downs, lead facets and scoped search.
+- Extended Secure Collect with representative-first requests, customer and date filters, grouped counts and review queue.
+- Preserved demonstration accounts and simulated invitation/reset handling. Only synthetic ID- and PP- identifiers are accepted.

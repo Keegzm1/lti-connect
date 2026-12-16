@@ -45,6 +45,7 @@ type Props = {
   app: any;
   run: (body: any) => Promise<any>;
   open: (id: string, profile?: boolean) => void;
+  initial?: string;
   profile?: string;
   dashboard?: boolean;
   visit?: () => void;
@@ -138,6 +139,7 @@ export function CalendarCentre({
   run,
   open,
   profile,
+  initial,
   dashboard,
   visit,
 }: Props) {
@@ -148,7 +150,7 @@ export function CalendarCentre({
     [team, byTeam] = useState(""),
     [status, byStatus] = useState(""),
     [type, byType] = useState(""),
-    [current, panel] = useState(""),
+    [current, panel] = useState(initial || ""),
     [editing, edit] = useState(false),
     [day, pick] = useState(""),
     [pending, busy] = useState(false),

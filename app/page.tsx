@@ -1,4 +1,13 @@
 "use client";
+import {
+  Finder,
+  LeadViews,
+  Reports,
+  Performance,
+  Audit,
+  Setup,
+} from "../components/operations";
+import { attention, overdue } from "./insights";
 import { Brand } from "../components/brand";
 import { Desk } from "../components/desk";
 import { Copy } from "../components/journey";
@@ -95,6 +104,7 @@ function session(value?: string) {
   }
 }
 export default function Home() {
+  const [focus, point] = useState<any>({});
   const [copy, setCopy] = useState<any>({});
   const [app, set] = useState<any>(),
     [token, auth] = useState(""),
@@ -323,6 +333,7 @@ export default function Home() {
     sales = admin || ["manager", "rep"].includes(me.role),
     root = me.role === "superadmin";
   function go(v: string, f = "All") {
+    point({});
     show(v);
     choose(f);
     select("");
@@ -349,6 +360,11 @@ export default function Home() {
     "Signed contracts": (d) => !!d.contract?.signed,
     "Outstanding payments": (d) =>
       d.balance > 0 && d.contract?.state !== "Draft",
+    Customers: (d) => !!d.verified,
+    "Welcome Packs": (d) => !!d.pack || !!d.contract?.signed,
+    Compliance: (d) => !!d.documents?.length || !!d.verified || !!d.contract,
+    "Active pipeline": (d) => !d.closed,
+    "Outstanding documents": (d) => d.documents?.some(blocked),
     Contracts: (d) => !!d.contract,
     Payments: (d) => !!d.contract && d.contract.state !== "Draft",
   };
@@ -371,20 +387,37 @@ export default function Home() {
       }, 0),
     };
   });
+  const audit = admin || me.role === "compliance";
+  const labels: any = {
+    Overview: "Dashboard",
+    Payments: "Payments & DebiCheck",
+    Team: "User Management",
+    Activity: "Audit Log",
+    Packages: "Products & memberships",
+  };
   const nav: any = {
     Overview: LayoutDashboard,
     Leads: Users,
-    "Document Centre": FolderLock,
-    ...(admin && { "Journey Experience": Settings }),
+    Customers: UserPlus,
     ...(sales && { "Calendar & Meetings": CalendarClock }),
-    Consultations: CalendarDays,
+    "Document Centre": FolderLock,
     Contracts: FileText,
     Payments: Wallet,
-    Packages: Package,
-    ...(admin && { Team: ShieldCheck }),
-    Activity: History,
-    ...(admin && { Settings }),
+    "Welcome Packs": Package,
+    ...(audit && { Compliance: ShieldCheck }),
+    Reports: TrendingUp,
+    Settings,
   };
+  function visit(id: string, type: string, target: string) {
+    go("Leads");
+    open(id);
+    point({ type, target });
+    requestAnimationFrame(() =>
+      document
+        .getElementById("hit-" + target)
+        ?.scrollIntoView({ block: "center" }),
+    );
+  }
   const reps = staff
     .filter((s: any) => s.role === "rep" && s.enabled)
     .map((s: any) => ({ ...s, name: s.name + " · " + s.team }));
@@ -416,6 +449,23 @@ export default function Home() {
             />
           ),
         )}
+        {Object.entries({
+          alternative: "Alternative telephone",
+          suburb: "Suburb",
+          postalCode: "Postal code",
+          identity: "Fictional ID (ID-…)",
+          passport: "Fictional passport (PP-…)",
+          lastContact: "Last contact date",
+        }).map(([k, label]) => (
+          <Field
+            key={k}
+            name={k}
+            type={k === "lastContact" ? "date" : "text"}
+            optional
+            label={label}
+            value={v[k]}
+          />
+        ))}
         <Field
           name="channel"
           label="Verify via"
@@ -465,6 +515,7 @@ export default function Home() {
       search("");
     }
     window.scrollTo(0, 0);
+    point({});
     select(id);
     change(null);
     say("");
@@ -472,6 +523,10 @@ export default function Home() {
   const filtered = matches(view)
     .filter(
       (l: any) =>
+        (filter !== "Management attention" ||
+          attention(l, app.settings.experience?.days)) &&
+        (filter !== "Overdue leads" ||
+          overdue(l, app.settings.experience?.days)) &&
         (!tests[filter] || tests[filter](l.data)) &&
         [
           l.id,
@@ -500,25 +555,40 @@ export default function Home() {
         <aside className={mobile ? "visibleNav" : ""}>
           {logo}
           <small>{app.settings.company}</small>
+          {sales && (
+            <button
+              title="New Lead"
+              className="newlead"
+              onClick={() => go("New lead")}
+            >
+              <Plus size={19} />
+              <span>New Lead</span>
+            </button>
+          )}
           {Object.keys(nav).map((v) => {
-            const Icon = nav[v];
+            const Icon = nav[v],
+              group = (
+                {
+                  Overview: "Operations",
+                  Reports: "Business intelligence",
+                  Settings: "Administration",
+                } as any
+              )[v];
             return (
-              <button
-                title={v}
-                key={v}
-                className={view === v ? "active" : ""}
-                onClick={() => go(v)}
-              >
-                <Icon size={19} />
-                <span>{v}</span>
-              </button>
+              <div key={v}>
+                {group && <small>{group}</small>}
+                <button
+                  title={labels[v] || v}
+                  className={"w-full " + (view === v ? "active" : "")}
+                  onClick={() => go(v)}
+                >
+                  <Icon size={18} />
+                  <span>{labels[v] || v}</span>
+                </button>
+              </div>
             );
           })}
           <div className="mt-auto" />
-          <button title="Password" onClick={() => go("Password")}>
-            <Settings size={18} />
-            <span>My password</span>
-          </button>
           <button
             title="Sign out"
             onClick={async () => {
@@ -549,7 +619,7 @@ export default function Home() {
             >
               <Menu />
             </button>
-            <b className="mr-auto">{demo ? "Demo workspace" : "Workspace"}</b>
+            <Finder {...{ app, visit }} />
             <button aria-label="Refresh" onClick={() => run({ op: "load" })}>
               <RefreshCw size={17} />
             </button>
@@ -571,13 +641,26 @@ export default function Home() {
           <div className="max-w-[1500px] mx-auto p-4 md:p-8 space-y-5">
             <div className="flex justify-between items-center flex-wrap gap-3">
               <div>
+                {!row &&
+                  [
+                    "Team",
+                    "Activity",
+                    "Journey Experience",
+                    "Packages",
+                    "Password",
+                  ].includes(view) && (
+                    <button onClick={() => go("Settings")}>← Settings</button>
+                  )}
                 {row && <button onClick={() => open("")}>← {view}</button>}
-                <h1>
-                  {row ? d.name : view === "Overview" ? "Sales overview" : view}
-                </h1>
+                <h1>{row ? d.name : labels[view] || view}</h1>
                 <p>
                   {row
-                    ? "LTI-" + short(key) + " · " + d.status
+                    ? "LTI-" +
+                      short(key) +
+                      " · " +
+                      d.status +
+                      (d.verified ? " · CUS-" + short(key) : "") +
+                      (d.contract?.signed ? " · MEM-" + short(key) : "")
                     : view === "Overview"
                       ? new Date().toLocaleDateString("en-GB", {
                           weekday: "long",
@@ -588,14 +671,8 @@ export default function Home() {
                       : app.settings.company}
                 </p>
               </div>
-              {sales && !row && view !== "New lead" && (
-                <B onClick={() => go("New lead")}>
-                  <Plus size={17} />
-                  New lead
-                </B>
-              )}
             </div>
-            {view === "Journey Experience" && !row ? (
+            {admin && view === "Journey Experience" && !row ? (
               <Experience {...{ app, run }} />
             ) : view === "Document Centre" && !row ? (
               <Documents {...{ app, run, open }} />
@@ -688,11 +765,19 @@ export default function Home() {
                   />
                   <CalendarCentre
                     {...{ app, run, open }}
+                    initial={focus.type === "Meeting" ? focus.target : ""}
                     profile={key}
-                    key={key}
+                    key={key + (focus.target || "")}
                   />
                 </div>
                 <div className="space-y-5">
+                  <div
+                    id={
+                      focus.type === "Contract"
+                        ? "hit-" + focus.target
+                        : undefined
+                    }
+                  />
                   <Desk
                     d={d}
                     sales={sales}
@@ -701,11 +786,11 @@ export default function Home() {
                   />
                   {d.contract && (
                     <section>
-                      <h2>Payments · {d.payment}</h2>
+                      <h2 id={"hit-" + key}>Payments · {d.payment}</h2>
                       <b>{money(d.balance)} outstanding</b>
                       <p>DebiCheck · {d.mandate}</p>
                       {d.history.map((h: any) => (
-                        <p key={h.reference}>
+                        <p id={"hit-" + h.reference} key={h.reference}>
                           {dt(h.date)} · {money(h.amount)} · {h.reference}
                         </p>
                       ))}
@@ -739,11 +824,14 @@ export default function Home() {
                         )}
                     </section>
                   )}
-                  {history(key)}
+                  {audit && history(key)}
                 </div>
               </div>
+            ) : view === "Reports" ? (
+              <Reports app={app} />
             ) : view === "Overview" ? (
               <>
+                <Performance {...{ app, go }} total={months[5].total} />
                 <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
                   {Object.keys(tests)
                     .slice(0, 8)
@@ -854,12 +942,11 @@ export default function Home() {
                     ))}
                   </section>
                 )}
-                {history()}
               </>
             ) : view === "New lead" ? (
               <section>{customer()}</section>
             ) : view === "Activity" ? (
-              history()
+              audit && <Audit app={app} />
             ) : view === "Notifications" ? (
               <section>
                 {leads.flatMap((r: any) =>
@@ -912,10 +999,7 @@ export default function Home() {
                 )}
               </section>
             ) : view === "Settings" ? (
-              <section>
-                <B onClick={() => go("Journey Experience")}>
-                  Journey Experience & document permissions
-                </B>
+              <Setup {...{ app, run, go }}>
                 {root &&
                   form(
                     "Configure",
@@ -927,9 +1011,46 @@ export default function Home() {
                     {},
                     "Save settings",
                   )}
-              </section>
+              </Setup>
             ) : view === "Team" || view === "Packages" ? (
               <section>
+                {view === "Team" && admin && (
+                  <>
+                    <p>
+                      Assign a manager by matching their team name to their
+                      representatives. Clear Enabled to deactivate without
+                      deleting history. Invitations and access resets are
+                      simulated only.
+                    </p>
+                    <details>
+                      <summary>Add user · simulate invitation</summary>
+                      {form(
+                        "experience",
+                        <>
+                          <Field name="display" label="Fictional staff name" />
+                          <Field
+                            name="position"
+                            label="Role"
+                            options={[
+                              "rep",
+                              "manager",
+                              "finance",
+                              "compliance",
+                            ]}
+                          />
+                          <Field name="group" label="Team" />
+                        </>,
+                        { staffAction: "invite" },
+                        "Simulate invitation",
+                      )}
+                    </details>
+                    {app.settings.experience?.staffLog?.map((a: any) => (
+                      <p key={a.at}>
+                        {a.text} · {dt(a.at)}
+                      </p>
+                    ))}
+                  </>
+                )}
                 {admin && !(view === "Team" && demo) && (
                   <B onClick={() => change({})}>
                     {view === "Team" ? "Invite staff" : "Add package"}
@@ -1014,7 +1135,7 @@ export default function Home() {
                         "Save package",
                       ))}
                 {(view === "Team" ? staff : packages).map((x: any) => (
-                  <div className="line" key={x.id}>
+                  <div className="line flex-wrap" key={x.id}>
                     <div>
                       {x.data ? (
                         <>
@@ -1035,6 +1156,23 @@ export default function Home() {
                         </>
                       )}
                     </div>
+                    {admin &&
+                      view === "Team" &&
+                      x.id !== me.id &&
+                      (root || !["admin", "superadmin"].includes(x.role)) && (
+                        <button
+                          className="text-blue-700"
+                          onClick={() =>
+                            run({
+                              op: "experience",
+                              staffAction: "reset",
+                              staffId: x.id,
+                            })
+                          }
+                        >
+                          Simulate reset
+                        </button>
+                      )}
                     {admin &&
                       x.id !== me.id &&
                       (root || !["admin", "superadmin"].includes(x.role)) && (
@@ -1082,52 +1220,64 @@ export default function Home() {
                     ))}
                   </select>
                 </div>
-                <div className="overflow-auto">
-                  <table>
-                    <thead>
-                      <tr>
-                        {[
-                          "Customer",
-                          "Representative",
-                          "Status",
-                          "Next meeting",
-                          "Balance",
-                        ].map((h) => (
-                          <th key={h}>{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filtered.map((l: any) => (
-                        <tr key={l.id} onClick={() => open(l.id)}>
-                          <td>
-                            <button onClick={() => open(l.id)}>
-                              {l.data.name}
-                            </button>
-                            <p>{short(l.id)}</p>
-                          </td>
-                          <td>{owner(l.owner_id)?.name || "Assigned"}</td>
-                          <td>
-                            <span className="badge">{l.data.status}</span>
-                          </td>
-                          <td>
-                            {dt(
-                              l.data.consultations.find(
-                                (c: any) =>
-                                  c.outcome === "Scheduled" &&
-                                  Date.parse(c.when) > Date.now(),
-                              )?.when,
-                            )}
-                          </td>
-                          <td>
-                            {l.data.contract ? money(l.data.balance) : "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <p>{filtered.length} records</p>
+                <LeadViews
+                  key={view}
+                  app={app}
+                  rows={filtered}
+                  clear={() => {
+                    search("");
+                    choose("All");
+                    order("Updated");
+                  }}
+                >
+                  {(visible: any[]) => (
+                    <div className="overflow-auto">
+                      <table>
+                        <thead>
+                          <tr>
+                            {[
+                              "Customer",
+                              "Representative",
+                              "Status",
+                              "Next meeting",
+                              "Balance",
+                            ].map((h) => (
+                              <th key={h}>{h}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {visible.map((l: any) => (
+                            <tr key={l.id} onClick={() => open(l.id)}>
+                              <td>
+                                <button onClick={() => open(l.id)}>
+                                  {l.data.name}
+                                </button>
+                                <p>{short(l.id)}</p>
+                              </td>
+                              <td>{owner(l.owner_id)?.name || "Assigned"}</td>
+                              <td>
+                                <span className="badge">{l.data.status}</span>
+                              </td>
+                              <td>
+                                {dt(
+                                  l.data.consultations.find(
+                                    (c: any) =>
+                                      c.outcome === "Scheduled" &&
+                                      Date.parse(c.when) > Date.now(),
+                                  )?.when,
+                                )}
+                              </td>
+                              <td>
+                                {l.data.contract ? money(l.data.balance) : "—"}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </LeadViews>
               </section>
             )}
           </div>

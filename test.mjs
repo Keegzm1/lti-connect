@@ -10,6 +10,7 @@ await db.exec(readFileSync("preview-access.sql", "utf8"));
 await db.exec(readFileSync("upgrade-v02.sql", "utf8"));
 await db.exec(readFileSync("calendar.sql", "utf8"));
 await db.exec(readFileSync("collect.sql", "utf8"));
+await db.exec(readFileSync("audit.sql", "utf8"));
 const ids = Array.from({ length: 7 }, () => crypto.randomUUID());
 for (const [i, id] of ids.entries()) {
   await db.query("insert into auth.users values($1)", [id]);
@@ -49,6 +50,8 @@ for (const [i, id] of ids.entries()) {
     (await db.query("select id from leads")).rows.length,
     [1, 1, 1, 2, 1, 0, 2][i],
   );
+  if (i < 3 || i === 4)
+    assert.equal((await db.query("select id from events")).rows.length, 0);
   await assert.rejects(db.query("select secrets from leads"));
   await assert.rejects(db.query("select preview_request('Read',null,'{}')"));
   await assert.rejects(db.query("select collect_request('Copy',null,'{}')"));
