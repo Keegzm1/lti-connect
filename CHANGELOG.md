@@ -1,3 +1,11 @@
+# LTI Connect V0.3 — Navigation & Operations
+
+- Single sidebar New Lead panel with cross-team contact checks, manager review of name/address matches and no automatic merges.
+- Operational dashboard, reports, saved lead views, grouped records, follow-up filters and role-scoped global search.
+- Settings categories for company, users and teams, roles, operations, integrations, security, audit and retention. Journey Experience is under Company Setup.
+- Extended Secure Collect with register tabs, team and customer selection, date ranges, delivery choices and simulated reminder status.
+- Demo invitations, resets, MFA/session preferences and retention settings do not provision users, change authentication or delete files.
+
 # LTI Connect V0.2
 
 Preview release for Leisure Travel International. Built on demo/lti-connect with no reseed or change of production branch.

@@ -251,7 +251,7 @@ export async function POST(req: Request) {
   try {
     ok(req.headers.get("content-type")?.startsWith("application/json"));
     ok(configured(), "This workspace is awaiting secure database setup.");
-    ok(demo, "V0.2 is restricted to the demonstration environment.");
+    ok(demo, "V0.3 is restricted to the demonstration environment.");
     const b = await req.json(),
       { op, id } = b,
       now = Date.now(),
@@ -278,6 +278,14 @@ export async function POST(req: Request) {
             op: action,
             item,
           });
+      if (error?.message?.includes("duplicate contact"))
+        fail(
+          "Duplicate contact detected. Ask a manager to review the existing record before proceeding.",
+        );
+      if (error?.message?.includes("duplicate review"))
+        fail(
+          "Possible name and address match. A manager must review this before creating a separate record.",
+        );
       if (error?.message?.includes("meeting conflict"))
         fail(
           "Scheduling conflict. The host is busy. Choose another time or host.",
@@ -659,6 +667,18 @@ export async function POST(req: Request) {
       admin = ["superadmin", "admin"].includes(role),
       sales = admin || ["rep", "manager"].includes(role);
     const { data: settings } = await db.from("settings").select().single();
+    if (op === "identifier") {
+      ok(admin || role === "compliance");
+      const value = clean(b.value).toLowerCase();
+      ok(/^(id|pp)-[a-z0-9-]+$/.test(value));
+      const key = value.startsWith("id-") ? "identityKey" : "passportKey";
+      const { data, error } = await db
+        .from("leads")
+        .select("id")
+        .eq("data->>" + key, digest(value));
+      ok(!error);
+      return json({ ids: data?.map((l) => l.id) });
+    }
     if (op === "load") {
       const results = await Promise.all([
         db.rpc("calendar_scope"),
@@ -670,7 +690,9 @@ export async function POST(req: Request) {
             "id,owner_id,finance_id,compliance_id,data,created_at,updated_at,revision",
           )
           .order("updated_at", { ascending: false }),
-        db.from("events").select().order("id", { ascending: false }),
+        admin || role === "compliance"
+          ? db.from("events").select().order("id", { ascending: false })
+          : Promise.resolve({ data: [], error: null }),
       ]);
       ok(
         results.every((r) => !r.error),
@@ -679,6 +701,10 @@ export async function POST(req: Request) {
       const [calendar, staff, packages, leads, events] = results.map(
         (r) => r.data,
       );
+      for (const l of leads) {
+        for (const k of ["identity", "passport", "identityKey", "passportKey"])
+          delete l.data[k];
+      }
       return json({
         calendar,
         me,
@@ -686,12 +712,30 @@ export async function POST(req: Request) {
         packages,
         leads,
         events,
-        settings,
+        settings: admin
+          ? settings
+          : {
+              ...settings,
+              experience: { ...settings?.experience, staffLog: undefined },
+            },
         demo,
       });
     }
     if (op === "experience") {
       ok(preview && admin && settings);
+      if (b.staffAction === "reset") {
+        const person = await db
+          .from("staff")
+          .select("name,role")
+          .eq("id", b.staffId)
+          .single();
+        ok(
+          person.data &&
+            (role === "superadmin" ||
+              !["admin", "superadmin"].includes(person.data.role)),
+        );
+        b.display = person.data.name;
+      }
       const previous = settings.experience,
         next = configure(b, previous, ok);
       const { error } = await workerRequest("Experience", actor, {
@@ -741,8 +785,14 @@ export async function POST(req: Request) {
     }
     const profile = fields(
       b,
-      "name email mobile address source interest notes channel",
+      "name email mobile address source interest notes channel alternative suburb postalCode identity passport lastContact",
     );
+    if (["Created", "Edited"].includes(op)) {
+      profile.mobile = profile.mobile
+        .replace(/[ ()-]/g, "")
+        .replace(/^0(\d{9})$/, "+27$1")
+        .replace(/^27(\d{9})$/, "+27$1");
+    }
     if (op === "Created" || op === "Edited")
       ok(
         sales &&
@@ -752,7 +802,38 @@ export async function POST(req: Request) {
           ["Email", "SMS"].includes(profile.channel),
         "Check email and international mobile number",
       );
+    if (["Created", "Edited"].includes(op)) {
+      ok(
+        (!profile.identity || /^ID-[a-z0-9-]+$/i.test(profile.identity)) &&
+          (!profile.passport || /^PP-[a-z0-9-]+$/i.test(profile.passport)),
+        "Use fictional identifiers starting ID- or PP-",
+      );
+      for (const key of ["identity", "passport"]) {
+        if (profile[key])
+          profile[key + "Key"] = digest(profile[key].toLowerCase());
+        delete profile[key];
+      }
+      if (op === "Edited") {
+        const existing = await db.from("leads").select("id,data");
+        ok(
+          !existing.error &&
+            !existing.data?.some(
+              (l: any) =>
+                l.id !== id &&
+                (l.data.email?.toLowerCase() === profile.email.toLowerCase() ||
+                  l.data.mobile === profile.mobile),
+            ),
+          "This email or mobile already belongs to a lead, or the duplicate check failed.",
+        );
+      }
+    }
     if (op === "Created") {
+      if (
+        (admin || role === "manager") &&
+        b.reviewed === "on" &&
+        clean(b.reason)
+      )
+        ((profile.reviewed = "yes"), (profile.reviewReason = clean(b.reason)));
       await save(op, {
         id: crypto.randomUUID(),
         owner_id: role === "rep" ? actor : b.owner_id,

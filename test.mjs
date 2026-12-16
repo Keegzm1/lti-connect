@@ -10,6 +10,7 @@ await db.exec(readFileSync("preview-access.sql", "utf8"));
 await db.exec(readFileSync("upgrade-v02.sql", "utf8"));
 await db.exec(readFileSync("calendar.sql", "utf8"));
 await db.exec(readFileSync("collect.sql", "utf8"));
+await db.exec(readFileSync("audit.sql", "utf8"));
 const ids = Array.from({ length: 7 }, () => crypto.randomUUID());
 for (const [i, id] of ids.entries()) {
   await db.query("insert into auth.users values($1)", [id]);
@@ -49,10 +50,48 @@ for (const [i, id] of ids.entries()) {
     (await db.query("select id from leads")).rows.length,
     [1, 1, 1, 2, 1, 0, 2][i],
   );
+  if (i < 3 || i === 4)
+    assert.equal((await db.query("select id from events")).rows.length, 0);
   await assert.rejects(db.query("select secrets from leads"));
   await assert.rejects(db.query("select preview_request('Read',null,'{}')"));
   await assert.rejects(db.query("select collect_request('Copy',null,'{}')"));
   await assert.rejects(write(3, "Assigned", updated));
 }
 console.log("Scope, secrets, ownership and concurrency checks passed");
+await db.exec("reset role");
+await db.exec(readFileSync("v03.sql", "utf8"));
+const leadData = {
+  name: "Fictional Person",
+  address: "101 Demo Road",
+  email: "fictional@example.com",
+  mobile: "+27821234567",
+  identityKey: "test-hash",
+};
+const create = (i, owner, data) =>
+  write(i, "Created", { id: crypto.randomUUID(), owner_id: ids[owner], data });
+await create(0, 0, leadData);
+const other = {
+  name: "Other",
+  address: "Another",
+  mobile: "+27829999999",
+  email: "other@example.com",
+};
+for (const conflict of [
+  { alternative: "082 123 4567" },
+  { email: "FICTIONAL@example.com" },
+  { identityKey: "test-hash" },
+])
+  await assert.rejects(
+    create(1, 1, { ...other, ...conflict }),
+    /duplicate contact/,
+  );
+const similar = {
+  ...other,
+  name: "Fictional PERSON",
+  address: "101 Demo Rd".replace("Rd", "Road."),
+  reviewed: "yes",
+};
+await assert.rejects(create(1, 1, similar), /duplicate review/);
+await create(2, 0, similar);
+console.log("Cross-team warnings, identity hashes and manager review passed");
 await db.close();

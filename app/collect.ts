@@ -2,6 +2,53 @@ import { department, types, status, phrases } from "./experience.ts";
 import { randomBytes, randomInt } from "node:crypto";
 const secret = () => randomBytes(32).toString("hex");
 export function configure(b: any, old: any, ok: any) {
+  if (b.preferences) {
+    const timeout = Number(b.timeout),
+      retention = Number(b.retention);
+    ok(
+      Number.isInteger(timeout) &&
+        timeout >= 5 &&
+        timeout <= 1440 &&
+        Number.isInteger(retention) &&
+        retention >= 1 &&
+        retention <= 3650 &&
+        ["All staff", "Administrators"].includes(b.mfa),
+    );
+    return { ...old, mfa: b.mfa, timeout, retention };
+  }
+  if (b.workflow) {
+    const target = Number(b.target),
+      days = Number(b.days);
+    ok(
+      Number.isSafeInteger(target) &&
+        target >= 0 &&
+        Number.isInteger(days) &&
+        days >= 1 &&
+        days <= 365,
+    );
+    return { ...old, target, days };
+  }
+  if (b.staffAction) {
+    ok(
+      ["invite", "reset"].includes(b.staffAction) &&
+        typeof b.display === "string" &&
+        b.display.trim(),
+    );
+    const text = (
+      "Simulated " +
+      b.staffAction +
+      " · " +
+      b.display +
+      (b.staffAction === "invite" ? " · " + b.position + " · " + b.group : "")
+    ).slice(0, 160);
+    return {
+      ...old,
+      staffLog: [
+        { text, at: new Date().toISOString() },
+        ...(old.staffLog || []),
+      ].slice(0, 30),
+    };
+  }
   const copy = { ...old.copy };
   if (b.restore) return { ...old, copy: {} };
   if (b.policy)
@@ -49,6 +96,10 @@ export function collect(ctx: any) {
     q = {
       key,
       created: date,
+      delivery: ["Email", "SMS", "Email + SMS"].includes(b.delivery)
+        ? b.delivery
+        : "Email",
+      remind: !!b.remind,
       deadline: b.deadline,
       expires: b.expires,
       instructions: String(b.instructions || "").slice(0, 600),
@@ -165,6 +216,8 @@ export function collect(ctx: any) {
         for (const item of q.items)
           if (item.state === "Uploaded") item.state = "Submitted";
         q.final = date;
+        for (const x of q.items)
+          if (x.state === "Submitted") x.submitted = date;
         q.first ??= date;
         audit("Customer submission received");
       }
@@ -228,6 +281,8 @@ export function collect(ctx: any) {
     );
     ok(i.state !== "Rejected" || action === "Resubmission required");
     i.state = action;
+    i.reviewed = date;
+    i.by = user;
     const review = {
       index: b.index,
       date,
